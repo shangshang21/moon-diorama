@@ -353,6 +353,19 @@ function groundTexture(size) {
       // 路边压一道缝
       col = mix3(col, [0, 0, 0], (1 - smooth(0, 4, Math.abs(pd - halfPx))) * 0.4);
     }
+    // 布块的侧面（肩往外）：一圈绿白格子布，和地面之间压一道缝
+    {
+      const rr = Math.hypot(wx / 6.4, wz / 4.6);
+      if (rr > 0.925) {
+        const t = smooth(0.925, 0.945, rr);
+        const c = 12, bx = Math.floor(x / c) & 1, by = Math.floor(y / c) & 1;
+        const wv = weave(x, y, 4);
+        let gc = bx && by ? hex(0x45622a) : bx || by ? mix3(hex(0x45622a), cream, 0.45) : mix3(cream, hex(0x45622a), 0.08);
+        gc = mix3(gc, [0, 0, 0], (1 - wv.h) * 0.3);
+        col = mix3(col, gc, t); h = h * (1 - t) + (wv.h * 1.2 + 3) * t; lf *= 1 - t;
+        col = mix3(col, [0, 0, 0], (1 - smooth(0, 0.006, Math.abs(rr - 0.935))) * 0.45);
+      }
+    }
     // 湖底：深蓝，不鼓
     if (lm > 0.3) { const t = smooth(0.3, 0.7, lm); col = mix3(col, [18, 26, 58], t); lf *= 1 - t; }
     lift[y * size + x] = lf;
@@ -400,6 +413,23 @@ function skyTexture(w, h) {
   fuzz(P, (w * h) / 120, [90, 110, 170], 0.12, 6, 72);
   const map = toTexture(P.canvas, { aniso: 4 }); map.wrapS = map.wrapT = THREE.ClampToEdgeWrapping;
   return { map, normalMap: toTexture(normalCanvas(P, 1.0), { srgb: false, aniso: 4 }), stars };
+}
+
+// 绗缝小山：底色 + 一道道起伏的横向绗缝沟，沟边一行虚线针脚
+function quiltTexture(color, dark, seed = 1) {
+  const size = 256, base = hex(color), dk = hex(dark), thread = [230, 222, 196];
+  const P = paint(size, size, (x, y, o) => {
+    const wv = weave(x, y, 4);
+    const wave = y + 6 * Math.sin((x / size) * Math.PI * 2 * 2 + seed) + 3 * Math.sin((x / size) * Math.PI * 2 * 5);
+    const q = 42, f = ((wave % q) + q) % q, dq = Math.min(f, q - f);
+    let col = mix3(dk, base, 0.35 + 0.65 * smooth(0, 16, dq));
+    col = mix3(col, [0, 0, 0], (1 - wv.h) * 0.3);
+    let h = smooth(0, 18, dq) * 5 + wv.h;
+    if (Math.abs(dq - 7) < 1.3 && (x % 14) < 8) { col = mix3(thread, col, 0.25); h += 1.5; }
+    o[0] = col[0]; o[1] = col[1]; o[2] = col[2]; o[3] = h;
+  });
+  fuzz(P, 900, mix3(base, [255, 255, 255], 0.4).map(Math.round), 0.1, 6, seed + 80);
+  return { map: toTexture(P.canvas, { repeat: 1 }), normalMap: toTexture(normalCanvas(P, 1.2), { srgb: false, repeat: 1 }) };
 }
 
 // 绒毛噪声：每个像素一根纤维的“长度”，壳层按它决定画不画
@@ -451,4 +481,4 @@ function woolTexture() {
   return { map: toTexture(P.canvas, { aniso: 2 }), normalMap: toTexture(normalCanvas(P, 1.5), { srgb: false, aniso: 2 }) };
 }
 
-const TEX = { swatch, groundTexture, woodTexture, windowTexture, woolTexture, skyTexture, furTexture, lakeMask, LAKE, GROUND_HALF, PATH_PTS, PATH_HALF, fbm, vnoise, hash2, normalCanvas, toTexture, makeCanvas };
+const TEX = { swatch, quiltTexture, groundTexture, woodTexture, windowTexture, woolTexture, skyTexture, furTexture, lakeMask, LAKE, GROUND_HALF, PATH_PTS, PATH_HALF, fbm, vnoise, hash2, normalCanvas, toTexture, makeCanvas };

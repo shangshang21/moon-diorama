@@ -23,7 +23,7 @@ if (SHOT) document.body.classList.add('shot');
 const camera = new THREE.PerspectiveCamera(30, 1, 0.3, 90);
 const target = new THREE.Vector3(0.0, 0.6, -0.4);
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
-const view = { az: 0.0, pitch: (27 * Math.PI) / 180, dist: 14.5, autoSpin: !SHOT && !reduceMotion };
+const view = { az: 0.0, pitch: (23 * Math.PI) / 180, dist: 14.5, autoSpin: !SHOT && !reduceMotion };
 const HERO_AZ = 0.0;
 
 function resize() {
@@ -85,12 +85,31 @@ function start() {
   canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', up);
   canvas.addEventListener('wheel', (e) => { e.preventDefault(); view.dist = Math.min(30, Math.max(9, view.dist * (1 + e.deltaY * 0.001))); }, { passive: false });
 
+  // ---- 画质档位（省电模式）----
+  // 0 全开；1 降分辨率；2 绒毛减半；3 关景深、泛光减半；4 绒毛全关、分辨率 1 倍
+  const TIERS = [
+    { dprMax: 2, fur: 1, dof: true, bloom: 1 },
+    { dprMax: 1.5, fur: 1, dof: true, bloom: 1 },
+    { dprMax: 1.5, fur: 0.5, dof: true, bloom: 1 },
+    { dprMax: 1.25, fur: 0.5, dof: false, bloom: 0.6 },
+    { dprMax: 1, fur: 0, dof: false, bloom: 0.6 },
+  ];
+  const lowEnd = (navigator.hardwareConcurrency || 8) <= 4 || (navigator.deviceMemory || 8) <= 3;
+  let tier = 0;
+  function setTier(n) {
+    tier = n;
+    const T = TIERS[n];
+    for (const m of FUR_MESHES) { m.count = Math.round(m.userData.layers * T.fur); m.visible = m.count > 0; }
+    const want = Math.min(window.devicePixelRatio || 1, mobile ? 1.6 : 2, T.dprMax);
+    if (Math.abs(want - dpr) > 0.01) { dpr = want; resize(); }
+  }
+  if (params.has('lite')) setTier(3); else if (lowEnd) setTier(2);
+
   // ---- 主循环 ----
   let last = performance.now(), t = SHOT ? Number(params.get('t') || 14) : 0;
   const frameTimes = [];
   const fpsEl = params.has('fps') ? Object.assign(document.body.appendChild(document.createElement('div')), { id: 'fps' }) : null;
   let fpsAcc = 0, fpsN = 0;
-  let tuned = false;
   function frame(now) {
     const dt = Math.min(0.05, (now - last) / 1000); last = now;
     if (!SHOT) t += dt;
@@ -106,18 +125,18 @@ function start() {
     world.updaters.forEach((f) => f(t));
     world.fireflies.uniforms.uScale.value = renderer.domElement.height / (2 * Math.tan((camera.fov * Math.PI) / 360));
     world.beforeRender(camera);
-    post.render(world.scene, camera, t, { dofScale: params.has('nodof') ? 0 : 1 });
+    post.render(world.scene, camera, t, { dofScale: params.has('nodof') ? 0 : 1, dof: TIERS[tier].dof, bloomScale: TIERS[tier].bloom });
 
-    // 自适应画质：前两秒太慢就降分辨率
-    if (!tuned && !SHOT) {
+    // 省电模式：每 90 帧看一次平均帧时，太慢就降一档（只降不升），前 25 秒内有效
+    if (!SHOT && t < 25) {
       frameTimes.push(dt);
       if (frameTimes.length === 90) {
-        const avg = frameTimes.slice(30).reduce((a, b) => a + b, 0) / 60;
-        if (avg > 0.024 && dpr > 1) { dpr = Math.max(1, dpr - 0.4); resize(); frameTimes.length = 0; }
-        else tuned = true;
+        const avg = frameTimes.slice(20).reduce((a, b) => a + b, 0) / 70;
+        frameTimes.length = 0;
+        if (avg > 1 / 40 && tier < TIERS.length - 1) setTier(tier + 1);
       }
     }
-    if (fpsEl) { fpsAcc += dt; fpsN++; if (fpsAcc > 0.5) { fpsEl.textContent = `${Math.round(fpsN / fpsAcc)} fps · ${dpr.toFixed(1)}x · ${renderer.info.render.calls} calls`; fpsAcc = 0; fpsN = 0; } }
+    if (fpsEl) { fpsAcc += dt; fpsN++; if (fpsAcc > 0.5) { fpsEl.textContent = `${Math.round(fpsN / fpsAcc)} fps · ${dpr.toFixed(1)}x · 档位 ${tier} · ${renderer.info.render.calls} calls`; fpsAcc = 0; fpsN = 0; } }
     requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);

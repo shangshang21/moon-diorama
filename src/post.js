@@ -23,7 +23,7 @@ function makePost(renderer, { mobile }) {
   quad.frustumCulled = false;
   const mat = (frag, uniforms) => new THREE.ShaderMaterial({ vertexShader: POST_VERT, fragmentShader: frag, uniforms, depthTest: false, depthWrite: false });
 
-  const focus = { value: new THREE.Vector4(0.58, 0.22, 0.36, 1.0) };
+  const focus = { value: new THREE.Vector4(0.58, 0.22, 0.38, 0.8) };
 
   // 1) 降到一半分辨率（顺便 4 点平均）
   const mDown = mat(`varying vec2 vUv; uniform sampler2D tSrc; uniform vec2 uTexel;
@@ -63,14 +63,14 @@ function makePost(renderer, { mobile }) {
 
   // 4) 合成
   const mComp = mat(`varying vec2 vUv; uniform sampler2D tScene; uniform sampler2D tDof; uniform sampler2D tB1; uniform sampler2D tB2;
-    uniform float uExposure; uniform float uBloom; uniform float uTime; uniform vec2 uRes; ${COC_GLSL}
+    uniform float uExposure; uniform float uBloom; uniform float uTime; uniform vec2 uRes; uniform float uDofOn; ${COC_GLSL}
     vec3 aces(vec3 x){ const float a=2.51, b=0.03, c=2.43, d=0.59, e=0.14; return clamp((x*(a*x+b))/(x*(c*x+d)+e), 0.0, 1.0); }
     vec3 toSRGB(vec3 c){ return mix(c * 12.92, 1.055 * pow(c, vec3(1.0/2.4)) - 0.055, step(0.0031308, c)); }
     float h12(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
     void main(){
       vec3 sharp = texture2D(tScene, vUv).rgb;
       vec4 dof = texture2D(tDof, vUv);
-      float k = smoothstep(0.02, 0.35, cocAt(vUv));
+      float k = smoothstep(0.02, 0.35, cocAt(vUv)) * uDofOn;
       vec3 c = mix(sharp, dof.rgb, k);
       c += (texture2D(tB1, vUv).rgb * 0.6 + texture2D(tB2, vUv).rgb * 0.8) * uBloom;
       c *= uExposure;
@@ -86,7 +86,7 @@ function makePost(renderer, { mobile }) {
       gl_FragColor = vec4(c, 1.0);
     }`, {
     tScene: { value: null }, tDof: { value: null }, tB1: { value: null }, tB2: { value: null },
-    uExposure: { value: 1.35 }, uBloom: { value: 0.9 }, uTime: { value: 0 }, uRes: { value: new THREE.Vector2() }, uFocus: focus,
+    uExposure: { value: 1.35 }, uBloom: { value: 0.9 }, uDofOn: { value: 1 }, uTime: { value: 0 }, uRes: { value: new THREE.Vector2() }, uFocus: focus,
   });
 
   let W = 1, H = 1;
@@ -110,9 +110,14 @@ function makePost(renderer, { mobile }) {
     mDown.uniforms.tSrc.value = T.scene.texture; mDown.uniforms.uTexel.value.set(1 / W, 1 / H);
     pass(mDown, T.half);
     // 景深（最大半径按画面高度缩放）
-    mDof.uniforms.tSrc.value = T.half.texture; mDof.uniforms.uTexel.value.set(1 / T.half.width, 1 / T.half.height);
-    mDof.uniforms.uMaxR.value = (T.half.height / 540) * 9 * (opts.dofScale ?? 1);
-    pass(mDof, T.dof);
+    const dofOn = opts.dof !== false && (opts.dofScale ?? 1) > 0;
+    if (dofOn) {
+      mDof.uniforms.tSrc.value = T.half.texture; mDof.uniforms.uTexel.value.set(1 / T.half.width, 1 / T.half.height);
+      mDof.uniforms.uMaxR.value = (T.half.height / 540) * 9 * (opts.dofScale ?? 1);
+      pass(mDof, T.dof);
+    }
+    mComp.uniforms.uDofOn.value = dofOn ? 1 : 0;
+    mComp.uniforms.uBloom.value = 0.9 * (opts.bloomScale ?? 1);
     // 泛光
     mBright.uniforms.tSrc.value = T.half.texture; pass(mBright, T.q1);
     mBlur.uniforms.tSrc.value = T.q1.texture; mBlur.uniforms.uDir.value.set(1 / T.q1.width, 0); pass(mBlur, T.q2);

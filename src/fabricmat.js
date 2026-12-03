@@ -4,7 +4,8 @@
 // 2) 壳层绒毛：同一网格沿法线往外复制几层，每层按噪声丢掉一部分像素，轮廓就起毛了
 // 3) 缎带湖面：顶点按几道正弦起伏（慢慢动），反射里加一道月亮的倒影
 // ---------------------------------------------------------------
-let DETAIL = null; // { knit, cotton, felt }：每项 { map, normal }
+let DETAIL = null;
+let WOOD = null; // Codex 画的胡桃木桌面（彩色） // { knit, cotton, felt }：每项 { map, normal }
 
 function addDetail(mat, kind, repeat = 8, k = 0.55, kn = 0.6) {
   if (!DETAIL || !DETAIL[kind]) return mat;
@@ -29,6 +30,7 @@ function addDetail(mat, kind, repeat = 8, k = 0.55, kn = 0.6) {
 
 // 壳层绒毛：返回一个 InstancedMesh，实例号就是第几层
 let FUR_TEX = null;
+const FUR_MESHES = []; // 省电模式按档位改每个绒毛网格画几层
 function furShells(geometry, baseMat, { layers = 6, length = 0.03, repeat = 60, droop = 0.35, tint = 1 } = {}) {
   if (!FUR_TEX) FUR_TEX = TEX.furTexture(256);
   const m = new THREE.MeshStandardMaterial({ color: baseMat.color.clone().multiplyScalar(tint), map: baseMat.map, roughness: 1, metalness: 0 });
@@ -54,6 +56,8 @@ function furShells(geometry, baseMat, { layers = 6, length = 0.03, repeat = 60, 
   const I = new THREE.Matrix4();
   for (let i = 0; i < layers; i++) mesh.setMatrixAt(i, I);
   mesh.castShadow = false; mesh.receiveShadow = true;
+  mesh.userData.layers = layers;
+  FUR_MESHES.push(mesh);
   return mesh;
 }
 
@@ -84,27 +88,30 @@ function satinLakeMat(tex) {
       float h11(float x){ return fract(sin(x * 91.7) * 43758.5); }\n` + sh.fragmentShader
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         {
-          // 月光带：在“镜头→月亮”那条水平线两侧，越靠月亮越宽越亮
+          // 月光带：从月亮正下方垂下来，远处（画面上方）宽而亮，近处窄而淡；
+          // 由一行行银线组成，每行宽度和位置都抖一下，边缘就碎开了；底下只有很淡的光，缎面透得出来
           vec2 ax = normalize(uMoonW.xz - uCamW.xz);
           vec2 rel = vWPos.xz - uCamW.xz;
           float along = dot(rel, ax), side = dot(rel, vec2(-ax.y, ax.x));
           float total = length(uMoonW.xz - uCamW.xz);
           float k = clamp(along / total, 0.0, 1.0);
-          float w = 0.25 + 0.55 * k;
-          float band = exp(-pow(side / w, 2.0)) * smoothstep(0.2, 0.75, k) * (1.0 - smoothstep(0.97, 1.0, k));
-          // 几道银线：垂直于光带的短绣线，随水波轻轻错动
-          float t = along * 7.0 + 0.6 * sin(side * 1.7 + uTime * 0.5);
+          float w = 0.14 + 1.05 * k * k;
+          float wob = 0.35 * sin(side * 1.3 + uTime * 0.4) + 0.25 * sin(vWPos.x * 2.3 + vWPos.z * 1.7 + uTime * 0.6);
+          float t = along * 6.5 + wob;
           float row = floor(t);
-          float line = smoothstep(0.42, 0.5, 0.5 - abs(fract(t) - 0.5)) * 0.0 + smoothstep(0.1, 0.0, abs(fract(t) - 0.5) - 0.06);
-          float sideJ = side + (h11(row) - 0.5) * 0.6;
-          float dash = step(0.35, fract(sideJ * 2.2 + h11(row + 3.0)));
-          float keep = step(0.35, h11(row + 7.0)) * exp(-pow(sideJ / (w * 0.75), 2.0));
-          float thread = line * dash * keep;
-          float shimmer = 0.85 + 0.15 * sin(uTime * 1.3 + row * 1.7);
-          totalEmissiveRadiance += uMoonCol * (band * 0.18 + thread * band * 1.6 * shimmer);
+          float rw = w * (0.35 + 0.95 * h11(row + 11.0));
+          float rs = (h11(row + 5.0) - 0.5) * w * 0.6;
+          float inRow = 1.0 - smoothstep(rw * 0.45, rw, abs(side - rs));
+          float line = smoothstep(0.14, 0.0, abs(fract(t) - 0.5) - 0.035);
+          float dash = step(0.28, fract((side - rs) * 1.7 + h11(row + 3.0)));
+          float bright = pow(k, 1.4) * (1.0 - smoothstep(0.93, 1.0, k)) * smoothstep(0.1, 0.4, k);
+          float shimmer = 0.8 + 0.2 * sin(uTime * 1.3 + row * 1.7);
+          float thread = line * dash * inRow * bright * shimmer;
+          float glow = exp(-pow((side - rs * 0.5) / (w * 0.6), 2.0)) * bright * (0.4 + 0.6 * h11(row + 9.0));
+          totalEmissiveRadiance += uMoonCol * (glow * 0.1 + thread * 1.8);
         }`);
   };
-  m.customProgramCacheKey = () => 'satin-lake-2';
+  m.customProgramCacheKey = () => 'satin-lake-3';
   m.userData.U = U;
   return m;
 }
@@ -140,6 +147,7 @@ function mergeGeos(list) {
 async function loadDetails(srcs) {
   const out = {};
   for (const [k, src] of Object.entries(srcs || {})) {
+    if (k === 'wood') { const img = new Image(); img.src = src; try { await img.decode(); } catch { continue; } const c = TEX.makeCanvas(img.width, img.height); c.getContext('2d').drawImage(img, 0, 0); WOOD = c; continue; }
     const img = new Image(); img.src = src;
     try { await img.decode(); } catch { continue; }
     const c = TEX.makeCanvas(img.width, img.height), ctx = c.getContext('2d');

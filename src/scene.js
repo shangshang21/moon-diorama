@@ -110,8 +110,8 @@ class Stitches {
       this.add(p.addScaledVector(nn, lift), d, nn, dash);
     }
   }
-  build(material) {
-    const geo = new THREE.CapsuleGeometry(0.014, 1, 1, 5);
+  build(material, thick = 1) {
+    const geo = new THREE.CapsuleGeometry(0.014 * thick, 1, 1, 5);
     geo.rotateZ(Math.PI / 2);
     geo.scale(1, 0.75, 1);
     const mesh = new THREE.InstancedMesh(geo, material, this.list.length);
@@ -178,15 +178,27 @@ function buildScene({ mobile }) {
     iron: S('linen', { color: 0x2c2420, dark: 0x120d0a, period: 4, seed: 12, size: 128, repeat: 1, fuzz: 0 }),
     satin: S('linen', { color: 0x9fb2e8, dark: 0x5e70a8, period: 3, seed: 14, size: 256, repeat: 6, fuzz: 0, normal: 0.6 }),
     moon: S('linen', { color: 0xf1e2b8, dark: 0xb9a676, period: 6, seed: 15, size: 256, repeat: 3, normal: 1.6 }),
-    hillA: S('knit', { color: 0x2f5650, dark: 0x142a28, period: 10, seed: 16, size: 256, repeat: 3 }),
-    hillB: S('tweed', { color: 0x3a6240, dark: 0x1a3322, alt: 0x7f9a60, period: 5, seed: 17, size: 256, repeat: 3 }),
+    hillA: TEX.quiltTexture(0x3d7468, 0x163430, 1),
+    hillB: TEX.quiltTexture(0x4f7f4a, 0x1c3a22, 2),
+    gold: S('linen', { color: 0xf0c868, dark: 0x9a7020, period: 3, seed: 18, size: 128, repeat: 2, fuzz: 0 }),
     wool: TEX.woolTexture(),
   };
   const threadMat = new THREE.MeshPhysicalMaterial({ color: 0xf2e8cf, roughness: 0.7, sheen: 1, sheenColor: new THREE.Color(0xffffff), sheenRoughness: 0.4 });
 
   // ---- 木桌 ----
-  const wood = TEX.woodTexture(512);
-  const table = new THREE.Mesh(new THREE.CircleGeometry(26, 64), new THREE.MeshStandardMaterial({ map: wood.map, normalMap: wood.normalMap, roughness: 0.5 }));
+  let tableMat;
+  if (WOOD) {
+    // 木桌：Codex 的胡桃木图，亮度当作凹凸再算一张法线，木纹在灯下才看得出
+    const ctx = WOOD.getContext('2d'), d = ctx.getImageData(0, 0, WOOD.width, WOOD.height).data, Hh = new Float32Array(WOOD.width * WOOD.height);
+    for (let i = 0; i < Hh.length; i++) Hh[i] = (d[i * 4] * 0.3 + d[i * 4 + 1] * 0.59 + d[i * 4 + 2] * 0.11) / 255 * 3;
+    const map = TEX.toTexture(WOOD, { repeat: 4, aniso: 16 });
+    const nmap = TEX.toTexture(TEX.normalCanvas({ w: WOOD.width, h: WOOD.height, H: Hh }, 1.2), { srgb: false, repeat: 4, aniso: 16 });
+    tableMat = new THREE.MeshPhysicalMaterial({ map, normalMap: nmap, roughness: 0.42, clearcoat: 0.3, clearcoatRoughness: 0.5, color: 0xd8c8b8 });
+  } else {
+    const wood = TEX.woodTexture(512);
+    tableMat = new THREE.MeshStandardMaterial({ map: wood.map, normalMap: wood.normalMap, roughness: 0.5 });
+  }
+  const table = new THREE.Mesh(new THREE.CircleGeometry(26, 64), tableMat);
   table.rotation.x = -Math.PI / 2; table.receiveShadow = true;
   root.add(table);
 
@@ -232,26 +244,21 @@ function buildScene({ mobile }) {
     for (let j = 0; j < 720; j++) { const a = (j / 720) * Math.PI * 2; if (edgeLake(a) > 0.25 && edgeLake(a + 0.01) <= 0.25) { aStart = a + 0.01; break; } }
     let aEnd = aStart;
     for (let j = 1; j < 720; j++) { const a = aStart + (j / 720) * Math.PI * 2; if (edgeLake(a) > 0.25) { aEnd = a; break; } }
-    const pts = [], top = [];
-    const NB = 160;
-    for (let j = 0; j <= NB; j++) { const a = aStart + (aEnd - aStart) * (j / NB); pts.push(new THREE.Vector3(GA * 0.995 * Math.cos(a), GT * 0.5, GB * 0.995 * Math.sin(a))); }
-    const bindCurve = new THREE.CatmullRomCurve3(pts, false);
-    const tube = new THREE.TubeGeometry(bindCurve, 300, GT * 0.62, 14, false);
-    const uvs = tube.attributes.uv; for (let i = 0; i < uvs.count; i++) uvs.setXY(i, uvs.getX(i) * 60, uvs.getY(i) * 1.0);
-    const bindTex = { map: F.binding.map.clone(), normalMap: F.binding.normalMap.clone() };
-    bindTex.map.needsUpdate = bindTex.normalMap.needsUpdate = true;
-    const bindMat = fabricMat(bindTex, { sheen: 0.9, sheenColor: 0xfff4d8, detail: 'cotton', detailRep: 3 });
-    const binding = new THREE.Mesh(tube, bindMat);
-    binding.castShadow = true; binding.receiveShadow = true;
-    root.add(binding);
-    furOn(binding, { length: 0.03, repeat: 0.2 });
-    // 两头收成圆的，像布条塞进水里
-    for (const p of [pts[0], pts[pts.length - 1]]) {
-      const cap = new THREE.Mesh(new THREE.SphereGeometry(GT * 0.62, 16, 12), bindMat);
-      cap.position.copy(p).setY(GT * 0.42); cap.scale.set(1, 0.8, 1); root.add(cap);
-    }
-    for (let j = 0; j <= 200; j++) { const a = aStart + (aEnd - aStart) * (j / 200); top.push(new THREE.Vector3(GA * 0.995 * Math.cos(a), GT * 1.1, GB * 0.995 * Math.sin(a))); }
-    stitches.along(top, () => UP, 0.13, 0.08, 0.004, false);
+    // 布块边缘：侧面是一圈格子布（画在地面纹理里），底下一根细包边绳贴着桌面，
+    // 肩上两道针脚（一道包边缝线、一道绗缝线）。不再用粗管子，免得像盘子边
+    const ring = (rr, yFn, n = 260) => { const out = []; for (let j = 0; j <= n; j++) { const a = aStart + (aEnd - aStart) * (j / n); const x = GA * rr * Math.cos(a), z = GB * rr * Math.sin(a); out.push(new THREE.Vector3(x, yFn(x, z), z)); } return out; };
+    const cord = ring(1.0, () => 0.045, 200);
+    const tube = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(cord), 400, 0.05, 8, false);
+    const uvs = tube.attributes.uv; for (let i = 0; i < uvs.count; i++) uvs.setXY(i, uvs.getX(i) * 120, uvs.getY(i) * 1.0);
+    const cordTex = { map: F.binding.map.clone(), normalMap: F.binding.normalMap.clone() };
+    cordTex.map.needsUpdate = cordTex.normalMap.needsUpdate = true;
+    const cordMesh = new THREE.Mesh(tube, fabricMat(cordTex, { sheen: 0.9, sheenColor: 0xfff4d8, detail: 'knit', detailRep: 1 }));
+    cordMesh.receiveShadow = true;
+    root.add(cordMesh);
+    const onSurf = (rr) => ring(rr, (x, z) => groundSurfaceY(x, z) + 0.01);
+    const outN = (p) => new THREE.Vector3(p.x / (GA * GA), 0, p.z / (GB * GB)).normalize().multiplyScalar(0.6).add(new THREE.Vector3(0, 0.8, 0)).normalize();
+    stitches.along(onSurf(0.958), outN, 0.13, 0.085, 0.006, false);
+    stitches.along(onSurf(0.915), () => UP, 0.11, 0.06, 0.006, false);
   }
 
   // ---- 缎带湖面：一直铺到远山脚下，出了底座就垂到桌面 ----
@@ -432,22 +439,37 @@ function buildScene({ mobile }) {
     place(house, -2.45, -1.45, 0.28, 0.05);
     flush(house);
 
-    // 烟：几团羊毛往上飘
-    const smokeMat = new THREE.MeshStandardMaterial({ map: F.wool.map, normalMap: F.wool.normalMap, color: 0xeeeae2, emissive: new THREE.Color(0x3a3a44), roughness: 1, transparent: true, opacity: 0.9, depthWrite: false });
-    const puffs = [];
+    // 烟：两缕卷曲的毛线从烟囱里冒出来，越往上越细，轻轻摆
     house.updateMatrixWorld(true);
-    const chimWorld = new THREE.Vector3(-W * 0.27, H + rise * 0.78 + 0.48, -0.22).applyMatrix4(house.matrixWorld);
-    for (let i = 0; i < 9; i++) {
-      const m = new THREE.Mesh(new THREE.IcosahedronGeometry(0.1, 2), smokeMat.clone());
-      m.userData.phase = i / 9; root.add(m); puffs.push(m);
+    const chimWorld = new THREE.Vector3(-W * 0.27, H + rise * 0.78 + 0.42, -0.22).applyMatrix4(house.matrixWorld);
+    const yarnMat = fabricMat(F.wool, { color: 0xd8d4cc, sheen: 0.8, sheenColor: 0xffffff, detail: 'felt', detailRep: 1.5, emissive: 0x24242c });
+    const smoke = new THREE.Group(); smoke.position.copy(chimWorld); root.add(smoke);
+    const strands = [];
+    for (const [r0, turns, hgt, ph, rad] of [[0.07, 2.2, 1.5, 0, 0.055], [0.05, 1.6, 1.0, 2.2, 0.035]]) {
+      const pts = [];
+      for (let i = 0; i <= 60; i++) {
+        const k = i / 60, a = ph + k * turns * Math.PI * 2;
+        const rr = r0 + k * 0.22;
+        pts.push(new THREE.Vector3(Math.cos(a) * rr + k * k * 0.35, k * hgt, Math.sin(a) * rr * 0.7 - k * 0.1));
+      }
+      const g = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 120, rad, 10, false);
+      // 往上越来越细
+      const p = g.attributes.position, uv = g.attributes.uv, c = new THREE.CatmullRomCurve3(pts), v = new THREE.Vector3();
+      for (let i = 0; i < p.count; i++) {
+        const t = uv.getX(i), cp = c.getPointAt(t);
+        v.fromBufferAttribute(p, i).sub(cp).multiplyScalar(1 - 0.85 * t * t).add(cp);
+        p.setXYZ(i, v.x, v.y, v.z);
+        uv.setXY(i, t * 6, uv.getY(i));
+      }
+      g.computeVertexNormals();
+      const m = new THREE.Mesh(g, yarnMat);
+      smoke.add(m); strands.push(m);
+      furOn(m, { length: 0.02, repeat: 0.5, layers: 4 });
     }
     updaters.push((t) => {
-      puffs.forEach((m) => {
-        const k = (t * 0.09 + m.userData.phase) % 1;
-        m.position.set(chimWorld.x + Math.sin(k * 5 + m.userData.phase * 9) * 0.12 + k * 0.35, chimWorld.y + k * 1.4, chimWorld.z - k * 0.2);
-        m.scale.setScalar(0.7 + k * 1.8);
-        m.material.opacity = 0.7 * Math.min(1, k * 6) * (1 - k) ** 1.5;
-      });
+      smoke.rotation.y = Math.sin(t * 0.25) * 0.35;
+      smoke.rotation.z = Math.sin(t * 0.4) * 0.06;
+      strands.forEach((m, i) => { m.rotation.y = t * (0.12 + i * 0.05); });
     });
   }
 
@@ -573,7 +595,7 @@ function buildScene({ mobile }) {
     const hillGeo = pillowBall(7, 0.05, 1, 32, 16);
     // 小山沿底座外面一圈，比底座大两三格
     const hills = [];
-    const hillMats = [fabricMat(F.hillA, { sheen: 0.8, sheenColor: 0x9fd0c0, detail: 'felt', detailRep: 2 }), fabricMat(F.hillB, { sheen: 0.8, sheenColor: 0xb0d890, detail: 'felt', detailRep: 2 })];
+    const hillMats = [fabricMat(F.hillA, { sheen: 0.6, sheenColor: 0x9fd0c0, detail: 'cotton', detailRep: 3, detailK: 0.4 }), fabricMat(F.hillB, { sheen: 0.6, sheenColor: 0xb0d890, detail: 'cotton', detailRep: 3, detailK: 0.4 })];
     for (let i = 0; i < 18; i++) {
       const a = (i / 18) * Math.PI * 2 + TEX.hash2(i, 1, 30) * 0.2;
       const off = 1.9 + TEX.hash2(i, 2, 30) * 0.8, s = 1.8 + TEX.hash2(i, 3, 30) * 1.0;
@@ -592,6 +614,35 @@ function buildScene({ mobile }) {
       const hs = new Stitches(); hs.along(top, (p) => p.clone().sub(m.position).normalize(), 0.16, 0.1, 0.01);
       const sm = hs.build(threadMat); root.add(sm); m.userData.st = sm;
     }
+  }
+  // 针绣的四角星：钉在穹顶内侧，金线、鼓一点，轻轻闪
+  {
+    const star = new THREE.Shape();
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2 + Math.PI / 2, r = i % 2 === 0 ? 1 : 0.28;
+      i === 0 ? star.moveTo(Math.cos(a) * r, Math.sin(a) * r) : star.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+    }
+    star.closePath();
+    const sg = new THREE.ExtrudeGeometry(star, { depth: 0.05, bevelEnabled: true, bevelThickness: 0.12, bevelSize: 0.1, bevelSegments: 3, curveSegments: 1 });
+    sg.center();
+    const p = sg.attributes.position, uv = sg.attributes.uv;
+    for (let i = 0; i < p.count; i++) uv.setXY(i, p.getX(i) * 0.5 + 0.5, p.getY(i) * 0.5 + 0.5);
+    const starMat = fabricMat(F.gold, { sheen: 1, sheenColor: 0xfff0c0, rough: 0.55, emissive: 0xffc860, detail: 'cotton', detailRep: 2 });
+    starMat.emissiveIntensity = 0.55;
+    const list = [], twinkle = [];
+    for (let i = 0; i < 22; i++) {
+      const az = (i / 22) * Math.PI * 2 + TEX.hash2(i, 1, 90) * 0.25;
+      const y = 2.0 + TEX.hash2(i, 2, 90) * 2.6, R = DOME_R * 0.97;
+      const horiz = Math.sqrt(Math.max(0.01, R * R - y * y));
+      const pos = new THREE.Vector3(Math.cos(az) * horiz, y, Math.sin(az) * horiz);
+      const s = 0.18 + TEX.hash2(i, 3, 90) * 0.22;
+      const q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(pos, new THREE.Vector3(0, y * 0.6, 0), new THREE.Vector3(0, 1, 0)));
+      q.multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(0, Math.PI, TEX.hash2(i, 4, 90) * 0.4)));
+      list.push({ geo: sg, matrix: new THREE.Matrix4().compose(pos, q, new THREE.Vector3(s, s, s * 0.6)) });
+    }
+    const stars = new THREE.Mesh(mergeGeos(list), starMat);
+    root.add(stars);
+    updaters.push((t) => { starMat.emissiveIntensity = 0.5 + 0.12 * Math.sin(t * 1.7); });
   }
   // 月亮：挂在湖后面的一块布垫子，线吊在穹顶上
   const moonPos = new THREE.Vector3(5.6, 2.3, -8.2);

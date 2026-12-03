@@ -159,8 +159,8 @@ function buildProps(ctx) {
       const sd = TEX.hash2(i, k, 61) > 0.5 ? 1 : -1, off = TEX.PATH_HALF + 0.18 + TEX.hash2(i, k, 62) * 0.35;
       spots.push([x - dz / L * off * sd, z + dx / L * off * sd]);
     }
-    for (const [x, z] of [[-1.2, 4.0], [-2.3, 3.6], [1.4, 3.6], [2.2, 1.0], [-1.1, -0.1], [-4.6, 2.4], [-0.9, 1.9], [1.7, 0.4], [-2.9, 2.6], [0.9, 4.3]]) spots.push([x, z]);
-    const count = mobile ? Math.min(spots.length, 26) : spots.length;
+    for (const [x, z] of [[-1.2, 4.0], [-2.3, 3.6], [1.4, 3.6], [2.2, 1.0], [-1.1, -0.1], [-4.6, 2.4], [-0.9, 1.9], [1.7, 0.4], [-2.9, 2.6], [0.9, 4.3], [-2.0, 4.1], [-3.2, 3.3], [1.9, 3.9], [2.9, 2.8], [3.6, 1.2], [-0.4, 4.5], [1.2, 2.6], [-4.0, 3.0], [2.4, 3.6], [-1.6, 3.4]]) spots.push([x, z]);
+    const count = mobile ? Math.min(spots.length, 34) : spots.length;
     for (let i = 0; i < count; i++) {
       const [x, z] = spots[i];
       if (TEX.lakeMask(x, z) > 0.2) continue;
@@ -179,6 +179,33 @@ function buildProps(ctx) {
       }
     }
     merged(petals, mats.petal); merged(centers, mats.yellow); merged(stems, mats.stem); merged(leaves, mats.leaf);
+  }
+
+  // ---------- 草丛：一簇簇绣线似的草叶，前景多一些 ----------
+  {
+    const blades = [];
+    const bladeGeo = new THREE.ConeGeometry(0.014, 1, 3).translate(0, 0.5, 0);
+    const N = mobile ? 70 : 130;
+    let placed = 0;
+    for (let i = 0; i < 1200 && placed < N; i++) {
+      const x = (TEX.hash2(i, 1, 70) - 0.5) * 2 * GA * 0.9, z = (TEX.hash2(i, 2, 70) - 0.5) * 2 * GB * 0.9;
+      const r = Math.hypot(x / GA, z / GB);
+      if (r > 0.9 || TEX.lakeMask(x, z) > 0.15) continue;
+      // 前景（z 大）多放
+      if (TEX.hash2(i, 3, 70) > 0.25 + (z / GB) * 0.6) continue;
+      let pd = 1e9; const P = TEX.PATH_PTS;
+      for (let k = 0; k < P.length - 1; k++) { const [ax, az] = P[k], [bx, bz] = P[k + 1]; const vx = bx - ax, vz = bz - az; const tt = Math.max(0, Math.min(1, ((x - ax) * vx + (z - az) * vz) / (vx * vx + vz * vz))); pd = Math.min(pd, Math.hypot(x - ax - vx * tt, z - az - vz * tt)); }
+      if (pd < TEX.PATH_HALF + 0.12) continue;
+      if (Math.abs(x + 3.05) < 1.25 && Math.abs(z - 1.05) < 0.9) continue; // 菜园
+      if (Math.hypot(x + 2.45, z + 1.45) < 1.6) continue; // 房子
+      placed++;
+      const y = groundY(x, z) + 0.02, n = 5 + Math.floor(TEX.hash2(i, 4, 70) * 4);
+      for (let k = 0; k < n; k++) {
+        const a = (k / n) * Math.PI * 2 + i, h = 0.1 + TEX.hash2(i, k + 9, 71) * 0.14;
+        blades.push({ geo: bladeGeo, matrix: M4(V3(x + Math.cos(a) * 0.03, y, z + Math.sin(a) * 0.03), [Math.sin(a) * 0.45, 0, -Math.cos(a) * 0.45], [1, h, 1]) });
+      }
+    }
+    merged(blades, mats.leaf);
   }
 
   // ---------- 毛线石头：灰色针织，沿小路和湖岸 ----------
@@ -212,8 +239,15 @@ function buildProps(ctx) {
       const prof = [V3(0.001, 0.2, 0), V3(0.17, 0.2, 0), V3(0.16, 0.26, 0), V3(0.13, 0.4, 0), V3(0.1, 0.5, 0), V3(0.06, 0.54, 0), V3(0.001, 0.545, 0)].map((v) => new THREE.Vector2(v.x, v.y));
       const coat = mesh(new THREE.LatheGeometry(prof, 20), mats.coat);
       g.add(coat); parts.body = coat;
-      // 衣摆一圈白色针脚 + 前襟
-      parts.hem = [];
+      // 外套下摆一圈米白针脚、前襟一排针脚和两颗纽扣（针脚挂在人身上，跟着走）
+      const st = new Stitches();
+      const hem = []; for (let q = 0; q < 40; q++) { const a = (q / 40) * Math.PI * 2; hem.push(V3(Math.cos(a) * 0.172, 0.235, Math.sin(a) * 0.172)); }
+      st.along(hem, (p) => V3(p.x, 0.2, p.z).normalize(), 0.026, 0.013, 0.004, true);
+      const placket = [V3(0, 0.23, 0.17), V3(0, 0.36, 0.135), V3(0, 0.49, 0.09)];
+      st.along(placket, () => V3(0, 0.25, 1).normalize(), 0.035, 0.02, 0.006);
+      const stm = st.build(new THREE.MeshPhysicalMaterial({ color: 0xf6ecd4, roughness: 0.7, sheen: 1, sheenColor: new THREE.Color(0xffffff) }), 0.5);
+      g.add(stm);
+      for (const y of [0.3, 0.42]) g.add(mesh(ball(0.014, 1, 1, 0.6), mats.beanie, 0.03, y, 0.155 - (y - 0.3) * 0.25));
     } else {
       const body = mesh(cap(0.12, 0.16, 14), mats.sweater, 0, 0.37, 0);
       body.scale.set(1, 1, 0.85);
@@ -233,9 +267,10 @@ function buildProps(ctx) {
     // 头
     const head = new THREE.Group(); head.position.y = 0.68; g.add(head); parts.head = head;
     head.add(mesh(ball(0.135, 1, 0.96, 0.95, 20), mats.skin));
+    const ey = girl ? -0.03 : 0.0; // 女孩的帽檐压得低，眼睛往下挪
     for (const sx of [-1, 1]) {
-      head.add(mesh(ball(0.016), mats.black, sx * 0.05, 0.0, 0.122));
-      head.add(mesh(ball(0.026, 1, 0.6, 0.4), mats.cheek, sx * 0.08, -0.04, 0.11));
+      head.add(mesh(ball(0.016), mats.black, sx * 0.05, ey, 0.12));
+      head.add(mesh(ball(0.026, 1, 0.6, 0.4), mats.cheek, sx * 0.08, ey - 0.04, 0.105));
     }
     if (girl) {
       // 米白毛线帽 + 帽檐 + 两条麻花辫
@@ -285,29 +320,39 @@ function buildProps(ctx) {
   pair.scale.setScalar(1.8);
   root.add(pair);
 
-  // 小狗：米白毛毡，棕色耳朵和斑点，尾巴会摇
+  // 小狗：米白底 + 背上一大块棕斑、一只眼睛一圈棕，耳朵下垂，尾巴翘起来
   const dog = new THREE.Group();
   const dparts = {};
   {
-    const body = mesh(cap(0.085, 0.16, 12).rotateX(Math.PI / 2), mats.dog, 0, 0.17, 0); dog.add(body);
-    furOn(body, { length: 0.008, repeat: 0.8, layers: 3 });
-    dog.add(mesh(ball(0.06, 1, 0.5, 1.2), mats.dogBrown, 0.05, 0.24, -0.02));
-    const head = new THREE.Group(); head.position.set(0, 0.27, 0.15); dog.add(head); dparts.head = head;
-    const hm = mesh(ball(0.085, 1, 0.95, 1), mats.dog); head.add(hm);
-    furOn(hm, { length: 0.008, repeat: 0.8, layers: 3 });
-    head.add(mesh(ball(0.045, 1, 0.8, 1.1), mats.dog, 0, -0.025, 0.07));
-    head.add(mesh(ball(0.015), mats.black, 0, -0.01, 0.12));
+    const body = mesh(cap(0.08, 0.15, 14).rotateX(Math.PI / 2), mats.dog, 0, 0.16, 0); body.scale.set(1.05, 0.95, 1); dog.add(body);
+    // 背上的大棕斑：一块压扁的软垫贴在背上偏后
+    const patch = mesh(ball(0.085, 1.05, 0.55, 1.25, 16), mats.dogBrown, 0.012, 0.205, -0.035); patch.rotation.z = 0.15; dog.add(patch);
+    const patch2 = mesh(ball(0.04, 1, 0.5, 1.1, 12), mats.dogBrown, -0.06, 0.17, 0.06); patch2.rotation.z = 0.9; dog.add(patch2);
+    // 胸口一撮白
+    dog.add(mesh(ball(0.05, 1, 1.1, 0.7, 12), mats.dog, 0, 0.17, 0.12));
+    const head = new THREE.Group(); head.position.set(0, 0.28, 0.15); dog.add(head); dparts.head = head;
+    head.add(mesh(ball(0.078, 1.05, 0.95, 1, 20), mats.dog));
+    head.add(mesh(ball(0.042, 1.05, 0.78, 1.15, 14), mats.dog, 0, -0.03, 0.068)); // 嘴
+    head.add(mesh(ball(0.016, 1.2, 0.9, 1), mats.black, 0, -0.012, 0.115)); // 鼻子
+    head.add(mesh(ball(0.036, 1, 1, 0.5, 12), mats.dogBrown, 0.035, 0.018, 0.05)); // 一只眼睛一圈棕
     for (const sx of [-1, 1]) {
-      head.add(mesh(ball(0.012), mats.black, sx * 0.035, 0.02, 0.075));
-      const ear = mesh(ball(0.04, 0.6, 1.2, 1), mats.dogBrown, sx * 0.075, -0.0, -0.01); ear.rotation.z = sx * 0.4; head.add(ear);
+      head.add(mesh(ball(0.011), mats.black, sx * 0.032, 0.018, 0.074));
+      // 垂耳：长椭球挂在头两侧，往下垂、往外翻一点
+      const ear = new THREE.Group(); ear.position.set(sx * 0.066, 0.035, -0.005); head.add(ear);
+      const em = mesh(ball(0.034, 0.55, 1.45, 1.05, 14), mats.dogBrown, 0, -0.04, 0); ear.add(em);
+      ear.rotation.z = sx * 0.28; dparts['ear' + sx] = ear;
     }
     for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
-      const leg = new THREE.Group(); leg.position.set(sx * 0.05, 0.12, sz * 0.08);
-      leg.add(mesh(cap(0.026, 0.07, 6), mats.dog, 0, -0.05, 0));
+      const leg = new THREE.Group(); leg.position.set(sx * 0.048, 0.11, sz * 0.075);
+      leg.add(mesh(cap(0.026, 0.06, 8), mats.dog, 0, -0.045, 0));
+      leg.add(mesh(ball(0.03, 1, 0.6, 1.25), mats.dog, 0, -0.088, 0.008));
       dog.add(leg); dparts['leg' + sx + sz] = leg;
     }
-    const tail = new THREE.Group(); tail.position.set(0, 0.22, -0.15); dog.add(tail); dparts.tail = tail;
-    const tm = mesh(cap(0.022, 0.09, 6), mats.dogBrown, 0, 0.05, -0.02); tm.rotation.x = -0.6; tail.add(tm);
+    // 尾巴：往上翘的一小段弧，尾尖棕色
+    const tail = new THREE.Group(); tail.position.set(0, 0.2, -0.14); dog.add(tail); dparts.tail = tail;
+    const tc = new THREE.CatmullRomCurve3([V3(0, 0, 0), V3(0, 0.05, -0.035), V3(0, 0.11, -0.04), V3(0, 0.15, -0.015)]);
+    tail.add(mesh(new THREE.TubeGeometry(tc, 12, 0.02, 8, false), mats.dog));
+    tail.add(mesh(ball(0.026, 1, 1.3, 1), mats.dogBrown, 0, 0.15, -0.015));
     shadowAll(dog);
   }
   dog.scale.setScalar(1.75);
@@ -356,7 +401,8 @@ function buildProps(ctx) {
     dog.position.y = groundY(dog.position.x, dog.position.z) + 0.02 + (st.moving ? Math.abs(Math.sin(t * 9)) * 0.02 : 0);
     const look = pair.position.clone().sub(dog.position);
     dog.rotation.y = Math.atan2(look.x, look.z);
-    dparts.tail.rotation.y = Math.sin(t * 14) * 0.7;
+    dparts.tail.rotation.z = Math.sin(t * 14) * 0.55;
+    dparts.ear1.rotation.x = dparts['ear-1'].rotation.x = Math.sin(t * 9) * (st.moving ? 0.15 : 0.04);
     pairBlob.position.copy(pair.position).setY(pair.position.y + 0.02); pairBlob.rotation.y = yaw;
     dogBlob.position.copy(dog.position).setY(groundY(dog.position.x, dog.position.z) + 0.055); dogBlob.rotation.y = dog.rotation.y;
     dparts.head.rotation.x = Math.sin(t * 2.1) * 0.08;
