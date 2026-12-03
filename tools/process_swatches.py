@@ -55,8 +55,8 @@ def process(path, out_size=512, structured=False, blend=0.12, prange=(40, 160)):
     return 'data:image/jpeg;base64,' + base64.b64encode(buf.getvalue()).decode(), seam
 
 out = {}
-prev = Image.new('L', (512 * 3, 512 * 2))
-for i, (k, st, bl, pr) in enumerate([('knit', True, 0.06, (40, 160)), ('cotton', True, 0.03, (10, 30)), ('felt', False, 0.18, (40, 160))]):
+prev = Image.new('L', (512 * 5, 512 * 2))
+for i, (k, st, bl, pr) in enumerate([('knit', True, 0.06, (40, 160)), ('cotton', True, 0.03, (10, 30)), ('felt', False, 0.18, (40, 160)), ('knots', False, 0.16, (40, 160)), ('grass', False, 0.16, (40, 160))]):
     uri, im = process(f'assets/swatch/{k}.png', structured=st, blend=bl, prange=pr)
     out[k] = uri
     # 预览：2×2 平铺缩小，看接缝

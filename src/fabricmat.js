@@ -57,34 +57,54 @@ function furShells(geometry, baseMat, { layers = 6, length = 0.03, repeat = 60, 
   return mesh;
 }
 
-// 湖面材质
+// 湖面材质：缎面起伏 + 一条竖向的月光带（带里是几道银线绣）
 function satinLakeMat(tex) {
   const m = new THREE.MeshPhysicalMaterial({
-    color: 0x16224a, map: tex.map, normalMap: tex.normalMap, roughness: 0.5, metalness: 0,
-    sheen: 0.45, sheenColor: new THREE.Color(0x3a5090), sheenRoughness: 0.3,
-    specularIntensity: 0.12,
+    color: 0x16224a, map: tex.map, normalMap: tex.normalMap, roughness: 0.45, metalness: 0,
+    sheen: 0.6, sheenColor: new THREE.Color(0x4a64b0), sheenRoughness: 0.28,
+    specularIntensity: 0.1,
   });
   m.normalScale.set(0.5, 0.5);
-  const U = { uTime: { value: 0 }, uMoonDir: { value: new THREE.Vector3(0, 1, 0) }, uMoonCol: { value: new THREE.Color(1.0, 0.88, 0.6).multiplyScalar(1.6) } };
+  const U = {
+    uTime: { value: 0 }, uMoonW: { value: new THREE.Vector3() }, uCamW: { value: new THREE.Vector3() },
+    uMoonCol: { value: new THREE.Color(1.0, 0.9, 0.68) },
+  };
   m.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, U);
-    const rip = `uniform float uTime;
-
+    const rip = `uniform float uTime; varying vec3 vWPos;
       float rip(vec2 p){ float t = uTime;
-        return 0.028 * sin(p.x * 1.9 + p.y * 0.6 + t * 0.55) + 0.016 * sin(-p.x * 0.8 + p.y * 2.9 - t * 0.42)
-             + 0.009 * sin(p.x * 4.7 + p.y * 1.5 + t * 0.9) + 0.006 * sin(p.x * 7.9 - p.y * 5.1 + t * 1.3)
-             + 0.0035 * sin(p.x * 13.0 + p.y * 9.0 - t * 1.7) + 0.0025 * sin(-p.x * 17.0 + p.y * 14.0 + t * 2.1); }\n`;
+        return 0.03 * sin(p.x * 1.3 + p.y * 0.5 + t * 0.45) + 0.018 * sin(-p.x * 0.6 + p.y * 2.1 - t * 0.35)
+             + 0.008 * sin(p.x * 3.7 + p.y * 1.1 + t * 0.7); }\n`;
     sh.vertexShader = rip + sh.vertexShader
-      .replace('#include <beginnormal_vertex>', `float e = 0.03; float h0 = rip(position.xz);
-        vec3 objectNormal = normalize(vec3(-(rip(position.xz + vec2(e, 0.0)) - h0) / e, 1.0, -(rip(position.xz + vec2(0.0, e)) - h0) / e));`)
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\n transformed.y += h0;');
-    sh.fragmentShader = 'uniform vec3 uMoonDir; uniform vec3 uMoonCol;\n' + sh.fragmentShader
+      .replace('#include <beginnormal_vertex>', `float e = 0.03; float h0 = rip(position.xz) * clamp(position.y / 0.15, 0.0, 1.0);
+        vec3 objectNormal = normalize(vec3(-(rip(position.xz + vec2(e, 0.0)) - rip(position.xz)) / e * 0.8, 1.0, -(rip(position.xz + vec2(0.0, e)) - rip(position.xz)) / e * 0.8));`)
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n transformed.y += h0;')
+      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\n vWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    sh.fragmentShader = `uniform vec3 uMoonW; uniform vec3 uCamW; uniform vec3 uMoonCol; uniform float uTime; varying vec3 vWPos;
+      float h11(float x){ return fract(sin(x * 91.7) * 43758.5); }\n` + sh.fragmentShader
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-        { vec3 V = normalize(vViewPosition); vec3 R = reflect(-V, normal);
-          float c = max(dot(R, uMoonDir), 0.0);
-          totalEmissiveRadiance += uMoonCol * (pow(c, 1400.0) * 2.4 + pow(c, 160.0) * 0.06); }`);
+        {
+          // 月光带：在“镜头→月亮”那条水平线两侧，越靠月亮越宽越亮
+          vec2 ax = normalize(uMoonW.xz - uCamW.xz);
+          vec2 rel = vWPos.xz - uCamW.xz;
+          float along = dot(rel, ax), side = dot(rel, vec2(-ax.y, ax.x));
+          float total = length(uMoonW.xz - uCamW.xz);
+          float k = clamp(along / total, 0.0, 1.0);
+          float w = 0.25 + 0.55 * k;
+          float band = exp(-pow(side / w, 2.0)) * smoothstep(0.2, 0.75, k) * (1.0 - smoothstep(0.97, 1.0, k));
+          // 几道银线：垂直于光带的短绣线，随水波轻轻错动
+          float t = along * 7.0 + 0.6 * sin(side * 1.7 + uTime * 0.5);
+          float row = floor(t);
+          float line = smoothstep(0.42, 0.5, 0.5 - abs(fract(t) - 0.5)) * 0.0 + smoothstep(0.1, 0.0, abs(fract(t) - 0.5) - 0.06);
+          float sideJ = side + (h11(row) - 0.5) * 0.6;
+          float dash = step(0.35, fract(sideJ * 2.2 + h11(row + 3.0)));
+          float keep = step(0.35, h11(row + 7.0)) * exp(-pow(sideJ / (w * 0.75), 2.0));
+          float thread = line * dash * keep;
+          float shimmer = 0.85 + 0.15 * sin(uTime * 1.3 + row * 1.7);
+          totalEmissiveRadiance += uMoonCol * (band * 0.18 + thread * band * 1.6 * shimmer);
+        }`);
   };
-  m.customProgramCacheKey = () => 'satin-lake';
+  m.customProgramCacheKey = () => 'satin-lake-2';
   m.userData.U = U;
   return m;
 }

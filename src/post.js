@@ -10,7 +10,7 @@ uniform vec4 uFocus; // x: 焦点 y, y: 清晰带半宽, z: 过渡宽度, w: 下
 float cocAt(vec2 uv){
   float dy = uv.y - uFocus.x;
   float dx = (uv.x - 0.5) * 0.55;
-  float d = length(vec2(dx, dy * (dy < 0.0 ? uFocus.w : 1.0)));
+  float d = length(vec2(dx, dy * (dy < 0.0 ? uFocus.w : 0.62)));
   return clamp((d - uFocus.y) / uFocus.z, 0.0, 1.0);
 }`;
 

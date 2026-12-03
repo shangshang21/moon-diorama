@@ -71,12 +71,22 @@ function start() {
       lastPinch = d;
     }
   });
-  const up = (e) => { pointers.delete(e.pointerId); if (pointers.size < 2) lastPinch = 0; };
+  // 轻点（没拖动）= 吹散附近的萤火虫
+  const downAt = new Map();
+  canvas.addEventListener('pointerdown', (e) => downAt.set(e.pointerId, [e.clientX, e.clientY, performance.now()]));
+  const up = (e) => {
+    const d = downAt.get(e.pointerId); downAt.delete(e.pointerId);
+    if (d && pointers.size === 1 && Math.hypot(e.clientX - d[0], e.clientY - d[1]) < 8 && performance.now() - d[2] < 450) {
+      const r = canvas.getBoundingClientRect();
+      world.onTap(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1, camera);
+    }
+    pointers.delete(e.pointerId); if (pointers.size < 2) lastPinch = 0;
+  };
   canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', up);
   canvas.addEventListener('wheel', (e) => { e.preventDefault(); view.dist = Math.min(30, Math.max(9, view.dist * (1 + e.deltaY * 0.001))); }, { passive: false });
 
   // ---- 主循环 ----
-  let last = performance.now(), t = SHOT ? Number(params.get('t') || 6) : 0;
+  let last = performance.now(), t = SHOT ? Number(params.get('t') || 14) : 0;
   const frameTimes = [];
   const fpsEl = params.has('fps') ? Object.assign(document.body.appendChild(document.createElement('div')), { id: 'fps' }) : null;
   let fpsAcc = 0, fpsN = 0;
@@ -89,6 +99,7 @@ function start() {
     const az = SHOT ? Number(params.get('az') || HERO_AZ) : view.az;
     const pitch = SHOT && params.has('pitch') ? (Number(params.get('pitch')) * Math.PI) / 180 : view.pitch;
     const dist = (SHOT && params.has('dist') ? Number(params.get('dist')) : view.dist) * distScale;
+    if (SHOT && params.has('tx')) target.set(Number(params.get('tx')), Number(params.get('ty') || 0.6), Number(params.get('tz')));
     camera.position.set(target.x + Math.sin(az) * Math.cos(pitch) * dist, target.y + Math.sin(pitch) * dist, target.z + Math.cos(az) * Math.cos(pitch) * dist);
     camera.lookAt(target);
     renderer.info.reset();
