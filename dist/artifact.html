@@ -1,0 +1,1197 @@
+<title>拼布月夜</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+  :root { color-scheme: dark; }
+  html, body { margin: 0; height: 100%; background: #07080f; overflow: hidden; }
+  body { font: 14px/1.5 "PingFang SC", "Noto Sans SC", system-ui, sans-serif; color: #e9dfc6; }
+  #c { position: fixed; inset: 0; display: block; touch-action: none; }
+  #status { position: fixed; inset: 0; display: grid; place-items: center; letter-spacing: .3em; font-size: 15px; color: #d8cba8; pointer-events: none; transition: opacity .8s; }
+  #hint { position: fixed; left: 50%; bottom: calc(18px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); padding: 6px 14px; border-radius: 999px;
+    background: rgba(14, 12, 20, .45); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); font-size: 12px; letter-spacing: .12em; color: #d9ccaa;
+    opacity: 0; transition: opacity 1.2s 1s; pointer-events: none; white-space: nowrap; }
+  body.ready #hint { opacity: .85; }
+  body.shot #hint { display: none; }
+  #fps { position: fixed; left: 10px; top: calc(10px + env(safe-area-inset-top, 0px)); font: 11px ui-monospace, monospace; color: #cfe0a0; background: rgba(0,0,0,.4); padding: 3px 7px; border-radius: 4px; }
+</style>
+<canvas id="c"></canvas>
+<div id="status"></div>
+<div id="hint">拖动旋转 · 滚轮或双指缩放</div>
+<script type="module">
+import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.min.js';
+{
+// ==== textures.js ====
+// ---------------------------------------------------------------
+// 程序化布料纹理：全部在运行时用 Canvas 逐像素画出来，没有外部贴图。
+// 每种布料返回颜色 + 高度，高度再算成法线贴图（缝线鼓起、绗缝鼓包、纱线起伏）。
+// ---------------------------------------------------------------
+
+// ---- 噪声 ----
+function hash2(ix, iy, s) {
+  let h = (ix * 374761393 + iy * 668265263 + s * 2147483647) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  h ^= h >>> 16;
+  return (h >>> 0) / 4294967296;
+}
+function vnoise(x, y, s) {
+  const ix = Math.floor(x), iy = Math.floor(y);
+  let fx = x - ix, fy = y - iy;
+  fx = fx * fx * (3 - 2 * fx); fy = fy * fy * (3 - 2 * fy);
+  const a = hash2(ix, iy, s), b = hash2(ix + 1, iy, s), c = hash2(ix, iy + 1, s), d = hash2(ix + 1, iy + 1, s);
+  return a + (b - a) * fx + (c - a) * fy + (a - b - c + d) * fx * fy;
+}
+function fbm(x, y, s, oct = 4) {
+  let v = 0, amp = 0.5, f = 1;
+  for (let i = 0; i < oct; i++) { v += amp * vnoise(x * f, y * f, s + i * 17); f *= 2.03; amp *= 0.5; }
+  return v;
+}
+const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
+const smooth = (a, b, x) => { const t = clamp01((x - a) / (b - a)); return t * t * (3 - 2 * t); };
+const hex = (h) => [(h >> 16) & 255, (h >> 8) & 255, h & 255];
+const mix3 = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+
+// ---- 纱线结构（返回 0..1 的高度，以及这根纱线的编号，用来给每根纱线一点色差）----
+const W = { h: 0, id: 0 };
+// 平纹：经纬交替上下
+function weave(x, y, p) {
+  const u = x / p, v = y / p;
+  const iu = Math.floor(u), iv = Math.floor(v);
+  const fu = u - iu, fv = v - iv;
+  const prof = (t) => Math.pow(Math.sin(Math.PI * t), 0.7);
+  if (((iu + iv) & 1) === 0) { W.h = prof(fu) * (0.55 + 0.45 * Math.sin(Math.PI * fv)); W.id = iu * 7 + 1; }
+  else { W.h = prof(fv) * (0.55 + 0.45 * Math.sin(Math.PI * fu)); W.id = iv * 13 + 2; }
+  return W;
+}
+// 针织：一列列 V 字形线圈
+function knit(x, y, p, ph = 0.78) {
+  const u = x / p, v = y / (p * ph);
+  const iu = Math.floor(u), iv = Math.floor(v);
+  const fu = u - iu, fv = v - iv;
+  const leg = (cx, dx) => {
+    // 线圈的一条腿：沿 (dx, 1) 方向拉长的椭圆
+    const L = Math.hypot(dx, 1), ax = dx / L, ay = 1 / L;
+    const qx = fu - cx, qy = fv - 0.5;
+    const a = qx * ax + qy * ay, b = -qx * ay + qy * ax;
+    const e = 1 - (a / 0.56) ** 2 - (b / 0.2) ** 2;
+    if (e <= 0) return 0;
+    const twist = 0.82 + 0.18 * Math.sin((a * 3 + b * 1.2) * 14);
+    return Math.sqrt(e) * twist;
+  };
+  const l = leg(0.29, -0.42), r = leg(0.71, 0.42);
+  W.h = Math.max(l, r); W.id = iu * 31 + iv * 3 + (l > r ? 0 : 1);
+  return W;
+}
+
+// ---- 画布与贴图 ----
+function makeCanvas(w, h) { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; }
+
+// fn(x, y, out) 写 out[0..2] 颜色（0..255），out[3] 高度（任意单位，约 0..10）
+function paint(w, h, fn) {
+  const c = makeCanvas(w, h), ctx = c.getContext('2d');
+  const img = ctx.createImageData(w, h), d = img.data;
+  const H = new Float32Array(w * h), out = [0, 0, 0, 0];
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      fn(x, y, out);
+      const i = y * w + x, j = i * 4;
+      d[j] = out[0]; d[j + 1] = out[1]; d[j + 2] = out[2]; d[j + 3] = 255;
+      H[i] = out[3];
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  return { canvas: c, ctx, H, w, h };
+}
+
+// 绒毛：在颜色图上撒很多根短而弯的细纤维，让布面“起毛”
+function fuzz(P, count, tint, alpha = 0.12, len = 7, seed = 3) {
+  const ctx = P.ctx;
+  ctx.lineCap = 'round';
+  for (let i = 0; i < count; i++) {
+    const x = hash2(i, 1, seed) * P.w, y = hash2(i, 2, seed) * P.h;
+    const a = hash2(i, 3, seed) * Math.PI * 2, l = len * (0.4 + hash2(i, 4, seed));
+    const light = hash2(i, 5, seed) > 0.45;
+    ctx.strokeStyle = light ? `rgba(${tint[0]},${tint[1]},${tint[2]},${alpha})` : `rgba(20,16,10,${alpha * 0.7})`;
+    ctx.lineWidth = 0.6 + hash2(i, 6, seed) * 0.6;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.quadraticCurveTo(x + Math.cos(a + 0.6) * l * 0.5, y + Math.sin(a + 0.6) * l * 0.5, x + Math.cos(a) * l, y + Math.sin(a) * l);
+    ctx.stroke();
+  }
+}
+
+function normalCanvas(P, strength = 1) {
+  const { w, h, H } = P;
+  const c = makeCanvas(w, h), ctx = c.getContext('2d');
+  const img = ctx.createImageData(w, h), d = img.data;
+  for (let y = 0; y < h; y++) {
+    const ym = ((y - 1 + h) % h) * w, yp = ((y + 1) % h) * w, y0 = y * w;
+    for (let x = 0; x < w; x++) {
+      const xm = (x - 1 + w) % w, xp = (x + 1) % w;
+      const dx = (H[y0 + xp] - H[y0 + xm]) * 0.5 * strength;
+      const dy = (H[yp + x] - H[ym + x]) * 0.5 * strength;
+      const inv = 1 / Math.hypot(dx, dy, 1);
+      const j = (y0 + x) * 4;
+      // 画布 y 向下 = 纹理 v 向下；three 的 flipY 会把它翻过来，所以绿色通道取 +dy
+      d[j] = (-dx * inv * 0.5 + 0.5) * 255;
+      d[j + 1] = (dy * inv * 0.5 + 0.5) * 255;
+      d[j + 2] = (inv * 0.5 + 0.5) * 255;
+      d[j + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  return c;
+}
+
+function toTexture(canvas, { srgb = true, repeat = 1, aniso = 8 } = {}) {
+  const t = new THREE.CanvasTexture(canvas);
+  t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(repeat, repeat);
+  t.anisotropy = aniso;
+  t.generateMipmaps = true;
+  t.minFilter = THREE.LinearMipmapLinearFilter;
+  return t;
+}
+
+// ---- 小块可平铺的布料（物件用）----
+// kind: 'linen' | 'knit' | 'gingham' | 'tweed' | 'plaid'
+function swatch(kind, opt) {
+  const size = opt.size || 256, s = opt.seed || 1;
+  const base = hex(opt.color), alt = hex(opt.alt ?? 0xeee4cc), dark = opt.dark != null ? hex(opt.dark) : mix3(base, [0, 0, 0], 0.35);
+  const p = opt.period || 6;
+  const P = paint(size, size, (x, y, o) => {
+    let col, h;
+    if (kind === 'knit') {
+      const k = knit(x, y, p);
+      const jit = (hash2(k.id, 0, s) - 0.5) * 0.12;
+      col = mix3(dark, base, 0.35 + 0.65 * k.h);
+      col = mix3(col, [255, 255, 255], Math.max(0, jit));
+      col = mix3(col, [0, 0, 0], Math.max(0, -jit));
+      h = k.h * 2.2;
+    } else {
+      const wv = weave(x, y, p);
+      const slub = (vnoise(x * 0.07, y * 0.6, s + wv.id) - 0.5) * 0.18 + (hash2(wv.id, 1, s) - 0.5) * 0.1;
+      if (kind === 'gingham') {
+        const c = opt.check || 32;
+        const bx = Math.floor(x / c) & 1, by = Math.floor(y / c) & 1;
+        col = bx && by ? base : bx || by ? mix3(base, alt, 0.5) : alt;
+      } else if (kind === 'plaid') {
+        const c = opt.check || 64;
+        const fx = (x % c) / c, fy = (y % c) / c;
+        const band = (f) => (f < 0.3 ? 1 : f > 0.46 && f < 0.52 ? 0.6 : 0);
+        const bx = band(fx), by = band(fy);
+        col = mix3(base, dark, Math.max(bx, by) * 0.6 + bx * by * 0.3);
+        const line = (f) => Math.abs(f - 0.75) < 0.025;
+        if (line(fx) || line(fy)) col = alt;
+      } else if (kind === 'tweed') {
+        const m = fbm(x * 0.03, y * 0.03, s, 3);
+        col = mix3(dark, base, 0.3 + m);
+        const fl = hash2(Math.floor(x / 2), Math.floor(y / 2), s + 9);
+        if (fl > 0.985) col = alt; else if (fl < 0.03) col = mix3(col, [0, 0, 0], 0.4);
+      } else col = base;
+      col = mix3(col, [0, 0, 0], (1 - wv.h) * 0.42);
+      col = mix3(col, slub > 0 ? [255, 255, 255] : [0, 0, 0], Math.abs(slub));
+      h = wv.h * 1.4;
+    }
+    // 纹理边缘的走线（opt.border：离边多少像素缝一圈虚线）
+    if (opt.border) {
+      const bd = opt.border, e = Math.min(x, y, size - 1 - x, size - 1 - y);
+      const along = (x < bd + 3 || x > size - bd - 4) ? y : x;
+      if (Math.abs(e - bd) < 2.2 && (along % 18) < 10) { col = hex(0xefe5cc); h += 2.5; }
+    }
+    o[0] = col[0]; o[1] = col[1]; o[2] = col[2]; o[3] = h;
+  });
+  if (opt.fuzz !== 0) fuzz(P, (size * size) / 90, mix3(base, [255, 255, 255], 0.4).map(Math.round), 0.1, p * 1.2, s);
+  return {
+    map: toTexture(P.canvas, { repeat: opt.repeat || 1 }),
+    normalMap: toTexture(normalCanvas(P, opt.normal ?? 1.2), { srgb: false, repeat: opt.repeat || 1 }),
+  };
+}
+
+// ---- 拼布地面：一整张，覆盖世界坐标 x,z ∈ [-HALF, HALF] ----
+const GROUND_HALF = 6.4;
+// 小路：从前沿弯到小屋门口（世界坐标）
+const PATH_PTS = [[0.9, 5.2], [0.55, 3.6], [-0.15, 2.4], [0.1, 1.3], [-0.45, 0.35], [-1.15, -0.25], [-1.45, -0.7]];
+const PATH_HALF = 0.42;
+function pathDist(x, z) {
+  let best = 1e9;
+  for (let i = 0; i < PATH_PTS.length - 1; i++) {
+    const [ax, az] = PATH_PTS[i], [bx, bz] = PATH_PTS[i + 1];
+    const vx = bx - ax, vz = bz - az, wx = x - ax, wz = z - az;
+    const t = clamp01((wx * vx + wz * vz) / (vx * vx + vz * vz));
+    best = Math.min(best, Math.hypot(wx - vx * t, wz - vz * t));
+  }
+  return best;
+}
+
+function groundTexture(size) {
+  const ppu = size / (GROUND_HALF * 2); // 每个世界单位多少像素
+  // 小路的距离场：先在粗网格上算，再双线性插值
+  const G = 160, sdf = new Float32Array(G * G);
+  for (let j = 0; j < G; j++) for (let i = 0; i < G; i++) {
+    const x = (i / (G - 1) - 0.5) * GROUND_HALF * 2, z = (j / (G - 1) - 0.5) * GROUND_HALF * 2;
+    // 路要弯得自然：在折线上叠一点低频扰动
+    sdf[j * G + i] = pathDist(x + 0.12 * Math.sin(z * 1.7), z);
+  }
+  const sampleSdf = (u, v) => {
+    const fx = u * (G - 1), fy = v * (G - 1);
+    const ix = Math.min(G - 2, Math.floor(fx)), iy = Math.min(G - 2, Math.floor(fy));
+    const tx = fx - ix, ty = fy - iy, k = iy * G + ix;
+    return (sdf[k] * (1 - tx) + sdf[k + 1] * tx) * (1 - ty) + (sdf[k + G] * (1 - tx) + sdf[k + G + 1] * tx) * ty;
+  };
+
+  // 拼布块：把一大块布反复横竖切开，得到大小不一的长方形（像真拼布被子），整体再转一个小角度
+  const greens = [hex(0x4f6c28), hex(0x648232), hex(0x3a5524), hex(0x7f9236), hex(0x47652c), hex(0x6d8a3a)];
+  const cream = hex(0xe4dcbc), thread = hex(0xf1e8d0), tan = hex(0x9c8156), tanDark = hex(0x5a4228);
+  const ROT = 0.21, cr = Math.cos(ROT), sr = Math.sin(ROT), C0 = size / 2;
+  const rects = [];
+  (function split(x0, y0, x1, y1, depth, seed) {
+    const w = x1 - x0, h = y1 - y0, big = Math.max(w, h) / ppu;
+    const stop = big < 1.05 || (big < 2.3 && hash2(seed, depth, 61) < 0.5);
+    if (stop) { rects.push([x0, y0, x1, y1]); return rects.length - 1; }
+    const t = 0.34 + hash2(seed, depth, 62) * 0.32;
+    if (w > h) { const m = x0 + w * t; split(x0, y0, m, y1, depth + 1, seed * 2 + 1); split(m, y0, x1, y1, depth + 1, seed * 2 + 2); }
+    else { const m = y0 + h * t; split(x0, y0, x1, m, depth + 1, seed * 2 + 1); split(x0, m, x1, y1, depth + 1, seed * 2 + 2); }
+  })(-size * 0.25, -size * 0.25, size * 1.25, size * 1.25, 0, 1);
+  // 粗网格加速：记下每个格子可能落在哪些长方形里
+  const AG = 64, acc = Array.from({ length: AG * AG }, () => []);
+  const span = size * 1.5, a0 = -size * 0.25;
+  rects.forEach((r, i) => {
+    const i0 = Math.max(0, Math.floor((r[0] - a0) / span * AG)), i1 = Math.min(AG - 1, Math.floor((r[2] - a0) / span * AG));
+    const j0 = Math.max(0, Math.floor((r[1] - a0) / span * AG)), j1 = Math.min(AG - 1, Math.floor((r[3] - a0) / span * AG));
+    for (let j = j0; j <= j1; j++) for (let k = i0; k <= i1; k++) acc[j * AG + k].push(i);
+  });
+  const vor = { ci: 0, cj: 0, edge: 0, along: 0, rx: 0, ry: 0 };
+  function voronoi(x, y) {
+    const rx = (x - C0) * cr - (y - C0) * sr + C0, ry = (x - C0) * sr + (y - C0) * cr + C0;
+    const k = Math.min(AG - 1, Math.max(0, Math.floor((rx - a0) / span * AG))) + Math.min(AG - 1, Math.max(0, Math.floor((ry - a0) / span * AG))) * AG;
+    let id = 0;
+    for (const i of acc[k]) { const r = rects[i]; if (rx >= r[0] && rx < r[2] && ry >= r[1] && ry < r[3]) { id = i; break; } }
+    const r = rects[id];
+    const dl = rx - r[0], dr = r[2] - rx, dt = ry - r[1], db = r[3] - ry;
+    const e = Math.min(dl, dr, dt, db);
+    vor.ci = id; vor.cj = 0; vor.edge = e; vor.along = e === dl || e === dr ? ry : rx; vor.rx = rx; vor.ry = ry;
+    return vor;
+  }
+  // 每块布的面料：0 格子 1 花呢 2 碎花平纹 3 针织 4 苏格兰格
+  const kindOf = (ci, cj) => { const r = hash2(ci, cj, 77); return r < 0.13 ? 0 : r < 0.45 ? 1 : r < 0.66 ? 2 : r < 0.9 ? 3 : 4; };
+
+  const P = paint(size, size, (x, y, o) => {
+    const u = x / size, v = y / size;
+    const pd = sampleSdf(u, v) * ppu; // 离小路中心线的像素距离
+    const halfPx = PATH_HALF * ppu;
+    let col, h;
+
+    const V = voronoi(x, y);
+    const pi = V.ci, pj = V.cj, ds = V.edge;
+    const kind = kindOf(pi, pj);
+    const g0 = greens[Math.floor(hash2(pi, pj, 5) * greens.length)], gTone = (hash2(pi, pj, 6) - 0.5) * 0.12;
+    // 绗缝鼓包：块中间鼓起，接缝处压下去
+    const pillow = smooth(0, 0.42 * ppu, ds);
+    // 纹路跟着布块方向；针织块有一半竖着放
+    const flip = kind === 3 && hash2(pi, pj, 8) > 0.5;
+    const rx = flip ? V.ry : V.rx, ry = flip ? V.rx : V.ry;
+
+    if (kind === 0 || kind === 4) {
+      const wv = weave(rx, ry, 4);
+      if (kind === 0) {
+        const c = 13, bx = Math.floor(rx / c) & 1, by = Math.floor(ry / c) & 1;
+        col = bx && by ? g0 : bx || by ? mix3(g0, cream, 0.3) : mix3(cream, g0, 0.5);
+      } else {
+        const c = 58, fx = (((rx % c) + c) % c) / c, fy = (((ry % c) + c) % c) / c;
+        const band = (f) => (f < 0.32 ? 1 : f > 0.48 && f < 0.54 ? 0.6 : 0);
+        col = mix3(g0, mix3(g0, [10, 20, 5], 0.6), Math.max(band(fx), band(fy)) * 0.6 + band(fx) * band(fy) * 0.25);
+        if (Math.abs(fx - 0.76) < 0.025 || Math.abs(fy - 0.76) < 0.025) col = mix3(col, [225, 205, 120], 0.8);
+      }
+      col = mix3(col, [0, 0, 0], (1 - wv.h) * 0.35);
+      h = wv.h * 1.1;
+    } else if (kind === 3) {
+      const k = knit(rx, ry, 9);
+      col = mix3(mix3(g0, [0, 0, 0], 0.45), g0, 0.3 + 0.7 * k.h);
+      col = mix3(col, [255, 255, 255], (hash2(k.id, 4, 9) - 0.5) * 0.12 + 0.03);
+      h = k.h * 2.0;
+    } else {
+      const wv = weave(rx, ry, 5);
+      const m = fbm(x * 0.012, y * 0.012, pi * 7 + pj, 3);
+      col = mix3(mix3(g0, [0, 0, 0], 0.25), mix3(g0, [235, 240, 160], 0.15), m);
+      if (kind === 1) {
+        const fl = hash2(Math.floor(rx / 2), Math.floor(ry / 2), 31);
+        if (fl > 0.985) col = mix3(col, [225, 215, 120], 0.65); else if (fl < 0.02) col = mix3(col, [0, 0, 0], 0.35);
+      }
+      col = mix3(col, [0, 0, 0], (1 - wv.h) * 0.4);
+      col = mix3(col, [255, 255, 255], (hash2(wv.id, pi, 3) - 0.5) * 0.12 + 0.02);
+      h = wv.h * 1.2;
+      if (kind === 2) {
+        // 十字绣小白花：每块布里稀疏几朵
+        const cs = 46, cx = Math.floor(x / cs), cy = Math.floor(y / cs);
+        if (hash2(cx, cy, 91) > 0.7) {
+          const ox = (hash2(cx, cy, 92) * 0.6 + 0.2) * cs, oy = (hash2(cx, cy, 93) * 0.6 + 0.2) * cs;
+          const lx = x - cx * cs - ox, ly = y - cy * cs - oy, r = Math.hypot(lx, ly);
+          if (r < 7) {
+            const a = Math.atan2(ly, lx), petal = Math.abs(Math.cos(a * 2.5));
+            if (r < 2.2) { col = hex(0xe8c14a); h += 2.4; }
+            else if (r < 3 + petal * 4) { col = mix3([248, 246, 236], [200, 196, 180], r / 8); h += 2.2 * (1 - r / 8); }
+          }
+        }
+      }
+    }
+    col = mix3(col, gTone > 0 ? [255, 250, 220] : [0, 0, 0], Math.abs(gTone));
+    h = pillow * 15 + h;
+    // 接缝的沟和缝份阴影
+    col = mix3(col, [0, 0, 0], (1 - smooth(0, 7, ds)) * 0.5 + (1 - pillow) * 0.12);
+    // 沿接缝内侧的一圈平针（虚线），不是每块都缝
+    if (hash2(pi, pj, 12) > 0.55) {
+      const off = 11;
+      if (Math.abs(ds - off) < 1.8 && ((V.along % 17) + 17) % 17 < 9.5) {
+        const tw = 0.75 + 0.25 * Math.sin((V.along + (ds - off) * 3) * 1.4);
+        col = mix3(mix3(thread, col, 0.25), [0, 0, 0], 0.25 * (1 - tw)); h += 2.2;
+      }
+    }
+
+    // 小路：浅褐色粗纹布，两边各一道针脚
+    if (pd < halfPx + 6) {
+      const k = (x * 0.8 + y * 0.6), kk = (-x * 0.6 + y * 0.8);
+      const wv = weave(k, kk, 6);
+      const m = fbm(x * 0.02, y * 0.02, 55, 3);
+      let pc = mix3(tanDark, tan, 0.35 + 0.6 * wv.h);
+      pc = mix3(pc, [200, 180, 140], m * 0.3);
+      pc = mix3(pc, [255, 255, 255], (hash2(wv.id, 7, 7) - 0.5) * 0.14 + 0.03);
+      let ph = 4 + wv.h * 1.6 + smooth(halfPx + 4, halfPx - 10, pd) * 2;
+      const edge = halfPx - 9;
+      if (Math.abs(pd - edge) < 2 && (y * 0.7 + x * 0.7) % 16 < 9) { pc = thread; ph += 2.2; }
+      const t = smooth(halfPx + 5, halfPx - 1, pd);
+      col = mix3(col, pc, t); h = h * (1 - t) + ph * t;
+      // 路边压一道缝
+      col = mix3(col, [0, 0, 0], (1 - smooth(0, 4, Math.abs(pd - halfPx))) * 0.4);
+    }
+    o[0] = col[0]; o[1] = col[1]; o[2] = col[2]; o[3] = h;
+  });
+  fuzz(P, (size * size) / 55, [210, 225, 160], 0.11, 6, 21);
+  return {
+    map: toTexture(P.canvas, { aniso: 16 }),
+    normalMap: toTexture(normalCanvas(P, 0.9), { srgb: false, aniso: 16 }),
+  };
+}
+
+// 木桌
+function woodTexture(size) {
+  const P = paint(size, size, (x, y, o) => {
+    const g = fbm(x * 0.004, y * 0.05, 4, 4);
+    const ring = Math.sin((y * 0.06 + g * 9) * 1.0) * 0.5 + 0.5;
+    const fine = vnoise(x * 0.02, y * 0.9, 8);
+    let c = mix3(hex(0x2a170d), hex(0x4a2c18), ring * 0.6 + fine * 0.3);
+    c = mix3(c, hex(0x1a0e07), smooth(0.6, 1, vnoise(x * 0.01, y * 0.2, 11)) * 0.5);
+    o[0] = c[0]; o[1] = c[1]; o[2] = c[2]; o[3] = ring * 0.6 + fine * 0.4;
+  });
+  return { map: toTexture(P.canvas, { repeat: 3 }), normalMap: toTexture(normalCanvas(P, 0.6), { srgb: false, repeat: 3 }) };
+}
+
+// 窗户：暖光玻璃 + 十字窗棂（emissive 用同一张，窗棂处为黑）
+function windowTexture() {
+  const s = 128, c = makeCanvas(s, s), ctx = c.getContext('2d');
+  const g = ctx.createRadialGradient(s / 2, s / 2, 4, s / 2, s / 2, s * 0.7);
+  g.addColorStop(0, '#fff3c4'); g.addColorStop(0.5, '#ffc768'); g.addColorStop(1, '#e98a2c');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, s, s);
+  ctx.fillStyle = '#3a2214';
+  ctx.fillRect(s / 2 - 6, 0, 12, s); ctx.fillRect(0, s / 2 - 6, s, 12);
+  ctx.lineWidth = 14; ctx.strokeStyle = '#4a2c18'; ctx.strokeRect(0, 0, s, s);
+  return toTexture(c, { aniso: 4 });
+}
+
+// 烟和小毛球用的“羊毛”球面：浅灰、蓬松
+function woolTexture() {
+  const P = paint(128, 128, (x, y, o) => {
+    const n = fbm(x * 0.08, y * 0.08, 3, 4);
+    const c = mix3([150, 150, 150], [235, 232, 225], n);
+    o[0] = c[0]; o[1] = c[1]; o[2] = c[2]; o[3] = n * 3;
+  });
+  fuzz(P, 900, [255, 255, 255], 0.25, 9, 5);
+  return { map: toTexture(P.canvas, { aniso: 2 }), normalMap: toTexture(normalCanvas(P, 1.5), { srgb: false, aniso: 2 }) };
+}
+
+const TEX = { swatch, groundTexture, woodTexture, windowTexture, woolTexture, GROUND_HALF, PATH_PTS, PATH_HALF, fbm, vnoise, hash2 };
+
+// ==== scene.js ====
+// ---------------------------------------------------------------
+// 场景：拼布地面、布艺小屋、格子布树、灯笼、灌木、石头、萤火虫
+// 世界尺度：地面是一块约 12×8.8 的椭圆拼布，高约 0.3
+// ---------------------------------------------------------------
+const GA = 6.0, GB = 4.4, GT = 0.32; // 椭圆半轴、厚度
+
+// 地面起伏（所有物件都用这个函数落地）
+function groundY(x, z) {
+  const r = Math.hypot(x / GA, z / GB);
+  const edge = r < 0.93 ? 1 : Math.sqrt(Math.max(0, 1 - ((r - 0.93) / 0.07) ** 2));
+  // 小屋所在的后方高台 + 几个缓坡
+  const hill = (cx, cz, rx, rz, hh) => hh * Math.exp(-(((x - cx) / rx) ** 2 + ((z - cz) / rz) ** 2));
+  let y = GT;
+  y += hill(-2.2, -1.6, 2.4, 1.6, 0.36) + hill(2.0, -2.2, 1.7, 1.2, 0.3) + hill(-3.5, 1.5, 1.3, 1.1, 0.26) + hill(3.4, 1.4, 1.4, 1.0, 0.22) + hill(-1.6, 3.2, 1.2, 0.8, 0.16) + hill(2.2, 3.0, 1.0, 0.7, 0.14);
+  y += 0.04 * Math.sin(x * 1.3 + 0.5) * Math.sin(z * 1.1);
+  return y * edge;
+}
+
+// ---- 几何工具 ----
+// 圆角“鼓起来”的盒子：先圆角，再让每个面的中间往外鼓一点，像塞了棉花
+function puffyBox(w, h, d, r = 0.06, seg = 10, puff = 0.03) {
+  const g = new THREE.BoxGeometry(w, h, d, seg, seg, seg);
+  const p = g.attributes.position, v = new THREE.Vector3(), c = new THREE.Vector3();
+  const hx = w / 2 - r, hy = h / 2 - r, hz = d / 2 - r;
+  for (let i = 0; i < p.count; i++) {
+    v.fromBufferAttribute(p, i);
+    // 面中心鼓起：离各条棱越远越鼓
+    const ex = 1 - Math.abs(v.x) / (w / 2), ey = 1 - Math.abs(v.y) / (h / 2), ez = 1 - Math.abs(v.z) / (d / 2);
+    c.set(Math.max(-hx, Math.min(hx, v.x)), Math.max(-hy, Math.min(hy, v.y)), Math.max(-hz, Math.min(hz, v.z)));
+    const n = v.clone().sub(c);
+    const len = n.length() || 1;
+    n.divideScalar(len);
+    const ax = Math.abs(n.x) > 0.99 ? Math.min(ey, ez) : Math.abs(n.y) > 0.99 ? Math.min(ex, ez) : Math.abs(n.z) > 0.99 ? Math.min(ex, ey) : 0;
+    v.copy(c).addScaledVector(n, r + puff * Math.sin(Math.PI * Math.min(1, ax * 1.0)) ** 0.6);
+    p.setXYZ(i, v.x, v.y, v.z);
+  }
+  g.computeVertexNormals();
+  return g;
+}
+
+// 布缝的球：沿几条经线向里收，像几片布缝起来的球
+function pillowBall(panels = 6, pinch = 0.06, squash = 0.86, ws = 36, hs = 22) {
+  const g = new THREE.SphereGeometry(1, ws, hs);
+  const p = g.attributes.position, v = new THREE.Vector3();
+  for (let i = 0; i < p.count; i++) {
+    v.fromBufferAttribute(p, i);
+    const phi = Math.atan2(v.z, v.x);
+    const s = Math.abs(Math.sin((phi * panels) / 2));
+    const k = 1 - pinch * (1 - Math.pow(s, 0.45)) * Math.sqrt(1 - v.y * v.y);
+    v.multiplyScalar(k); v.y *= squash;
+    p.setXYZ(i, v.x, v.y, v.z);
+  }
+  g.computeVertexNormals();
+  return g;
+}
+
+// 布料材质：粗糙 + 绒面光泽（sheen）
+function fabricMat(tex, { color = 0xffffff, sheen = 0.8, sheenColor = 0xffffff, rough = 0.92, normalScale = 1, emissive } = {}) {
+  const m = new THREE.MeshPhysicalMaterial({
+    color, map: tex.map, normalMap: tex.normalMap, roughness: rough, metalness: 0,
+    sheen, sheenColor: new THREE.Color(sheenColor), sheenRoughness: 0.55,
+  });
+  m.normalScale.set(normalScale, normalScale);
+  if (emissive) m.emissive = new THREE.Color(emissive);
+  return m;
+}
+
+// ---- 3D 针脚：所有针脚收集起来，最后合成一个实例化网格 ----
+class Stitches {
+  constructor() { this.list = []; }
+  // 在 a→b 方向上放一针，n 是所在表面的法线
+  add(pos, dir, n, len = 0.075) { this.list.push({ pos: pos.clone(), dir: dir.clone().normalize(), n: n.clone().normalize(), len }); }
+  // 沿一串点走：每 spacing 放一针，针长 dash
+  along(points, normalFn, spacing = 0.12, dash = 0.07, lift = 0.012) {
+    const curve = new THREE.CatmullRomCurve3(points);
+    const L = curve.getLength(), n = Math.max(1, Math.floor(L / spacing));
+    for (let i = 0; i < n; i++) {
+      const t = (i + 0.5) / n;
+      const p = curve.getPointAt(t), d = curve.getTangentAt(t), nn = normalFn(p);
+      this.add(p.addScaledVector(nn, lift), d, nn, dash);
+    }
+  }
+  build(material) {
+    const geo = new THREE.CapsuleGeometry(0.014, 1, 1, 5);
+    geo.rotateZ(Math.PI / 2); // 沿 x 轴
+    geo.scale(1, 0.75, 1); // 线是扁的，贴着布
+    const mesh = new THREE.InstancedMesh(geo, material, this.list.length);
+    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), basis = new THREE.Matrix4();
+    const side = new THREE.Vector3(), up = new THREE.Vector3();
+    this.list.forEach((st, i) => {
+      side.crossVectors(st.n, st.dir).normalize();
+      up.crossVectors(st.dir, side).normalize();
+      basis.makeBasis(st.dir, up, side);
+      q.setFromRotationMatrix(basis);
+      // 胶囊总长 = 1 + 2r，按针长缩放
+      s.set(st.len / 1.03, 1, 1);
+      m.compose(st.pos, q, s);
+      mesh.setMatrixAt(i, m);
+    });
+    mesh.castShadow = false; mesh.receiveShadow = true;
+    return mesh;
+  }
+}
+
+function buildScene({ mobile }) {
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x07080f);
+  const root = new THREE.Group();
+  scene.add(root);
+  const stitches = new Stitches();
+  const UP = new THREE.Vector3(0, 1, 0);
+  const updaters = [];
+  let stitchesLocal = [];
+
+  // ---- 面料库 ----
+  const S = TEX.swatch;
+  const F = {
+    linen: S('linen', { color: 0xe2d4b2, dark: 0xb09e7a, period: 5, seed: 2, size: 256, repeat: 2 }),
+    roof: S('knit', { color: 0x8a4f26, dark: 0x4a2611, period: 12, seed: 3, size: 256, repeat: 2 }),
+    stone: S('knit', { color: 0x9a948a, dark: 0x57524b, period: 12, seed: 4, size: 256, repeat: 1 }),
+    bark: S('knit', { color: 0x584638, dark: 0x2a2018, period: 11, seed: 5, size: 256, repeat: 1 }),
+    door: S('knit', { color: 0x6a4428, dark: 0x352010, period: 10, seed: 6, size: 256, repeat: 1 }),
+    gingham: S('gingham', { color: 0x46682c, alt: 0xe9e1c4, period: 4, check: 22, seed: 7, size: 256, repeat: 2 }),
+    tweed: S('tweed', { color: 0x7a9438, dark: 0x2e4a1f, alt: 0xd6d483, period: 5, seed: 8, size: 256, repeat: 2 }),
+    moss: S('knit', { color: 0x4d6e2c, dark: 0x22391a, period: 10, seed: 9, size: 256, repeat: 2 }),
+    plaid: S('plaid', { color: 0x6f8f3a, dark: 0x2f4b22, alt: 0xe6dcb6, period: 4, check: 64, seed: 10, size: 256, repeat: 2 }),
+    binding: S('gingham', { color: 0x3f5f26, alt: 0xe8dfc3, period: 4, check: 32, seed: 11, size: 256, repeat: 1 }),
+    iron: S('linen', { color: 0x2c2420, dark: 0x120d0a, period: 4, seed: 12, size: 128, repeat: 1, fuzz: 0 }),
+    wool: TEX.woolTexture(),
+  };
+  const threadMat = new THREE.MeshPhysicalMaterial({ color: 0xf2e8cf, roughness: 0.7, sheen: 1, sheenColor: new THREE.Color(0xffffff), sheenRoughness: 0.4 });
+
+  // ---- 木桌 ----
+  const wood = TEX.woodTexture(512);
+  const table = new THREE.Mesh(new THREE.CircleGeometry(26, 64), new THREE.MeshStandardMaterial({ map: wood.map, normalMap: wood.normalMap, roughness: 0.5, color: 0xffffff }));
+  table.rotation.x = -Math.PI / 2; table.receiveShadow = true;
+  root.add(table);
+
+  // ---- 拼布地面：极坐标网格的椭圆 ----
+  const gtex = TEX.groundTexture(mobile ? 1536 : 2048);
+  {
+    const RINGS = mobile ? 60 : 90, SEG = mobile ? 128 : 180;
+    const pos = [], uv = [], idx = [];
+    const H2 = TEX.GROUND_HALF * 2;
+    for (let i = 0; i <= RINGS; i++) {
+      const r = (i / RINGS) ** 0.85; // 外圈更密，边缘才圆
+      for (let j = 0; j <= SEG; j++) {
+        const a = (j / SEG) * Math.PI * 2;
+        const x = GA * r * Math.cos(a), z = GB * r * Math.sin(a);
+        pos.push(x, groundY(x, z), z);
+        uv.push(x / H2 + 0.5, 0.5 - z / H2);
+      }
+    }
+    for (let i = 0; i < RINGS; i++) for (let j = 0; j < SEG; j++) {
+      const a = i * (SEG + 1) + j, b = a + SEG + 1;
+      idx.push(a, a + 1, b, a + 1, b + 1, b);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    g.setIndex(idx);
+    g.computeVertexNormals();
+    const mat = fabricMat(gtex, { sheen: 0.4, sheenColor: 0xa8c070, rough: 0.95, normalScale: 1.0 });
+    const ground = new THREE.Mesh(g, mat);
+    ground.receiveShadow = true;
+    root.add(ground);
+
+    // 包边：沿椭圆边一圈格子布滚边，上面一圈针脚
+    const pts = [];
+    for (let j = 0; j < 160; j++) { const a = (j / 160) * Math.PI * 2; pts.push(new THREE.Vector3(GA * 0.995 * Math.cos(a), GT * 0.5, GB * 0.995 * Math.sin(a))); }
+    const curve = new THREE.CatmullRomCurve3(pts, true);
+    const tube = new THREE.TubeGeometry(curve, 320, GT * 0.62, 14, true);
+    // 包边纹理沿管子方向重复
+    const uvs = tube.attributes.uv; for (let i = 0; i < uvs.count; i++) uvs.setXY(i, uvs.getX(i) * 70, uvs.getY(i) * 1.0);
+    const bindTex = { map: F.binding.map.clone(), normalMap: F.binding.normalMap.clone() };
+    bindTex.map.needsUpdate = bindTex.normalMap.needsUpdate = true;
+    const binding = new THREE.Mesh(tube, fabricMat(bindTex, { sheen: 0.9, sheenColor: 0xfff4d8 }));
+    binding.castShadow = true; binding.receiveShadow = true;
+    root.add(binding);
+    const top = [];
+    for (let j = 0; j <= 220; j++) { const a = (j / 220) * Math.PI * 2; top.push(new THREE.Vector3(GA * 0.995 * Math.cos(a), GT * 0.5 + GT * 0.6, GB * 0.995 * Math.sin(a))); }
+    stitches.along(top, () => UP, 0.13, 0.08, 0.004);
+  }
+
+  // 让物件坐在地面上
+  const place = (obj, x, z, rotY = 0, sink = 0.02) => { obj.position.set(x, groundY(x, z) - sink, z); obj.rotation.y = rotY; root.add(obj); return obj; };
+  const shadowAll = (o) => o.traverse((m) => { if (m.isMesh && !m.isInstancedMesh) { m.castShadow = true; m.receiveShadow = true; } });
+
+  // ---- 小屋 ----
+  const warmLights = [];
+  {
+    const house = new THREE.Group();
+    const W = 1.7, D = 1.3, H = 1.05, roofRise = 0.72;
+    // 墙：五边形侧影挤出，带倒角 → 边缘软软的
+    const shape = new THREE.Shape();
+    shape.moveTo(-W / 2, 0); shape.lineTo(W / 2, 0); shape.lineTo(W / 2, H); shape.lineTo(0, H + roofRise * 0.98); shape.lineTo(-W / 2, H); shape.closePath();
+    const wallGeo = new THREE.ExtrudeGeometry(shape, { depth: D, bevelEnabled: true, bevelThickness: 0.06, bevelSize: 0.05, bevelSegments: 4, curveSegments: 4 });
+    wallGeo.translate(0, 0, -D / 2);
+    boxUV(wallGeo, 0.9);
+    const walls = new THREE.Mesh(wallGeo, fabricMat(F.linen, { sheen: 0.6, sheenColor: 0xfff2d8 }));
+    house.add(walls);
+    // 屋顶：两片鼓鼓的针织布
+    const slopeLen = Math.hypot(W / 2, roofRise) + 0.22;
+    const roofGeo = puffyBox(slopeLen, 0.16, D + 0.42, 0.07, 12, 0.035);
+    const roofMat = fabricMat(F.roof, { sheen: 0.7, sheenColor: 0xffc890 });
+    const ang = Math.atan2(roofRise, W / 2);
+    for (const side of [-1, 1]) {
+      const r = new THREE.Mesh(roofGeo, roofMat);
+      r.rotation.z = -side * ang;
+      r.position.set(side * (W / 4 + 0.02), H + roofRise / 2 + 0.1, 0);
+      house.add(r);
+      // 屋檐边的针脚
+      const cx = side * (W / 4 + 0.02), cy = H + roofRise / 2 + 0.1;
+      const along = new THREE.Vector3(Math.cos(ang) * -side, Math.sin(ang), 0); // 沿坡向上
+      const nUp = new THREE.Vector3(side * Math.sin(ang), Math.cos(ang), 0);
+      for (const zEdge of [-(D + 0.42) / 2 + 0.07, (D + 0.42) / 2 - 0.07]) {
+        const a = new THREE.Vector3(cx, cy, zEdge).addScaledVector(along, -slopeLen / 2 + 0.08).addScaledVector(nUp, 0.085);
+        const b = new THREE.Vector3(cx, cy, zEdge).addScaledVector(along, slopeLen / 2 - 0.08).addScaledVector(nUp, 0.085);
+        stitchesLocal.push({ pts: [a, a.clone().lerp(b, 0.5), b], n: nUp.clone() });
+      }
+      // 下檐
+      const e0 = new THREE.Vector3(cx, cy, 0).addScaledVector(along, -slopeLen / 2 + 0.07).addScaledVector(nUp, 0.085);
+      stitchesLocal.push({ pts: [e0.clone().setZ(-(D + 0.42) / 2 + 0.1), e0.clone(), e0.clone().setZ((D + 0.42) / 2 - 0.1)], n: nUp.clone() });
+    }
+    // 屋脊
+    const ridge = new THREE.Mesh(new THREE.CapsuleGeometry(0.08, D + 0.3, 4, 10).rotateX(Math.PI / 2), roofMat);
+    ridge.position.set(0, H + roofRise + 0.13, 0);
+    house.add(ridge);
+    // 烟囱
+    const chim = new THREE.Mesh(puffyBox(0.3, 0.62, 0.3, 0.05, 8, 0.02), fabricMat(F.stone, { sheen: 0.5 }));
+    chim.position.set(-W * 0.26, H + roofRise * 0.75, -0.2);
+    house.add(chim);
+    const chimTop = new THREE.Mesh(puffyBox(0.38, 0.1, 0.38, 0.04, 6, 0.015), fabricMat(F.stone, { sheen: 0.5 }));
+    chimTop.position.set(-W * 0.26, H + roofRise * 0.75 + 0.34, -0.2);
+    house.add(chimTop);
+    // 门：拱顶布片
+    const door = new THREE.Shape();
+    door.moveTo(-0.2, 0); door.lineTo(0.2, 0); door.lineTo(0.2, 0.5); door.absarc(0, 0.5, 0.2, 0, Math.PI, false); door.lineTo(-0.2, 0);
+    const doorGeo = new THREE.ExtrudeGeometry(door, { depth: 0.05, bevelEnabled: true, bevelThickness: 0.025, bevelSize: 0.025, bevelSegments: 3 });
+    boxUV(doorGeo, 0.7);
+    const doorM = new THREE.Mesh(doorGeo, fabricMat(F.door, { sheen: 0.6, sheenColor: 0xffb070 }));
+    doorM.position.set(0.32, 0.02, D / 2 + 0.06);
+    house.add(doorM);
+    const knob = new THREE.Mesh(new THREE.SphereGeometry(0.03, 10, 8), new THREE.MeshStandardMaterial({ color: 0xd8b060, roughness: 0.4, metalness: 0.6 }));
+    knob.position.set(0.44, 0.32, D / 2 + 0.14);
+    house.add(knob);
+    // 门的轮廓针脚
+    {
+      const pts = [];
+      for (let i = 0; i <= 24; i++) { const a = (i / 24) * Math.PI; pts.push(new THREE.Vector3(0.32 + Math.cos(a) * 0.17, 0.52 + Math.sin(a) * 0.17, D / 2 + 0.14)); }
+      pts.unshift(new THREE.Vector3(0.49, 0.08, D / 2 + 0.14)); pts.push(new THREE.Vector3(0.15, 0.08, D / 2 + 0.14));
+      stitchesLocal.push({ pts, n: new THREE.Vector3(0, 0, 1) });
+    }
+    // 门口台阶
+    const step = new THREE.Mesh(puffyBox(0.55, 0.1, 0.28, 0.04, 6, 0.02), fabricMat(F.stone, { sheen: 0.5 }));
+    step.position.set(0.32, 0.03, D / 2 + 0.2);
+    house.add(step);
+    // 窗：前墙一扇（门左边）、侧墙两扇
+    const wtex = TEX.windowTexture();
+    const winMat = new THREE.MeshStandardMaterial({ map: wtex, emissiveMap: wtex, emissive: new THREE.Color(0xffb35a), emissiveIntensity: 3.2, roughness: 0.6 });
+    const frameMat = fabricMat(F.door, { sheen: 0.6, sheenColor: 0xffb070 });
+    const addWindow = (x, y, z, ry, s = 0.36) => {
+      const g = new THREE.Group();
+      const pane = new THREE.Mesh(new THREE.PlaneGeometry(s, s), winMat);
+      pane.position.z = 0.012;
+      g.add(pane);
+      // 窗框：四根小布条
+      const t = 0.06;
+      for (const [w, h, px, py] of [[s + t * 2, t, 0, s / 2 + t / 2], [s + t * 2, t, 0, -s / 2 - t / 2], [t, s, s / 2 + t / 2, 0], [t, s, -s / 2 - t / 2, 0]]) {
+        const f = new THREE.Mesh(puffyBox(w, h, 0.06, 0.025, 4, 0.01), frameMat);
+        f.position.set(px, py, 0.02); g.add(f);
+      }
+      g.position.set(x, y, z); g.rotation.y = ry;
+      house.add(g);
+      return g;
+    };
+    addWindow(-0.38, 0.6, D / 2 + 0.06, 0);
+    addWindow(W / 2 + 0.06, 0.6, -0.05, Math.PI / 2, 0.34);
+    addWindow(-W / 2 - 0.06, 0.6, 0.05, -Math.PI / 2, 0.34);
+    addWindow(0, H + 0.28, D / 2 + 0.06, 0, 0.22);
+    // 墙角的竖向针脚
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+      const x = sx * (W / 2 + 0.035), z = sz * (D / 2 + 0.055);
+      const n = new THREE.Vector3(sx, 0, sz).normalize();
+      stitchesLocal.push({ pts: [new THREE.Vector3(x, 0.06, z), new THREE.Vector3(x, H / 2, z), new THREE.Vector3(x, H - 0.04, z)], n });
+    }
+    shadowAll(house);
+    // 窗里透出来的暖光：一盏点光放在前窗外，一盏在门口
+    const glow = new THREE.PointLight(0xffa548, 5.0, 7, 1.4);
+    glow.position.set(0.0, 0.7, D / 2 + 1.0);
+    house.add(glow); warmLights.push(glow);
+    const glow2 = new THREE.PointLight(0xffa548, 2.5, 5, 1.4);
+    glow2.position.set(W / 2 + 0.9, 0.6, 0);
+    house.add(glow2); warmLights.push(glow2);
+
+    house.scale.setScalar(1.3);
+    place(house, -1.9, -1.55, 0.38, 0.06);
+    flushStitches(house);
+
+    // 烟：几团羊毛往上飘、变大、变淡
+    const smokeMat = new THREE.MeshStandardMaterial({ map: F.wool.map, normalMap: F.wool.normalMap, color: 0xeeeae2, emissive: new THREE.Color(0x3a3a44), roughness: 1, transparent: true, opacity: 0.9, depthWrite: false });
+    const puffs = [];
+    house.updateMatrixWorld(true);
+    const chimWorld = new THREE.Vector3(-W * 0.26, H + roofRise * 0.75 + 0.42, -0.2).applyMatrix4(house.matrixWorld);
+    for (let i = 0; i < 9; i++) {
+      const m = new THREE.Mesh(new THREE.IcosahedronGeometry(0.1, 2), smokeMat.clone());
+      m.userData.phase = i / 9; root.add(m); puffs.push(m);
+    }
+    updaters.push((t) => {
+      puffs.forEach((m) => {
+        const k = (t * 0.09 + m.userData.phase) % 1;
+        m.position.set(chimWorld.x + Math.sin(k * 5 + m.userData.phase * 9) * 0.12 + k * 0.35, chimWorld.y + k * 1.4, chimWorld.z - k * 0.2);
+        m.scale.setScalar(0.7 + k * 1.8);
+        m.material.opacity = 0.7 * Math.min(1, k * 6) * (1 - k) ** 1.5;
+        m.rotation.set(k * 2, k * 3, 0);
+      });
+    });
+  }
+
+  // 把物件局部坐标里收集的针脚转成世界坐标
+  function flushStitches(obj) {
+    obj.updateMatrixWorld(true);
+    const nm = new THREE.Matrix3().getNormalMatrix(obj.matrixWorld);
+    for (const s of stitchesLocal) {
+      const pts = s.pts.map((p) => p.clone().applyMatrix4(obj.matrixWorld));
+      const n = s.n.clone().applyMatrix3(nm).normalize();
+      stitches.along(pts, () => n, 0.1, 0.06, 0.004);
+    }
+    stitchesLocal = [];
+  }
+
+  // ---- 树：针织树干 + 一簇布缝的球 ----
+  const ballGeo = mobile ? pillowBall(6, 0.07, 0.86, 30, 18) : pillowBall(6, 0.07, 0.86);
+  function makeTree(x, z, scale = 1, fabrics, seed = 1) {
+    const tree = new THREE.Group();
+    const trunkPts = [new THREE.Vector3(0, -0.05, 0), new THREE.Vector3(0.03, 0.5, 0), new THREE.Vector3(-0.04, 1.0, 0.02), new THREE.Vector3(0.02, 1.4, 0)];
+    const trunkGeo = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(trunkPts), 24, 1, 12, false);
+    // 根部粗、上面细
+    {
+      const p = trunkGeo.attributes.position, uvs = trunkGeo.attributes.uv, c = new THREE.CatmullRomCurve3(trunkPts);
+      const v = new THREE.Vector3();
+      for (let i = 0; i < p.count; i++) {
+        const t = uvs.getX(i); const cp = c.getPointAt(t);
+        v.fromBufferAttribute(p, i).sub(cp);
+        const r = 0.15 * (1 - t * 0.45) + 0.12 * Math.max(0, 0.12 - t) / 0.12;
+        v.multiplyScalar(r / (v.length() || 1)).add(cp);
+        p.setXYZ(i, v.x, v.y, v.z);
+        uvs.setXY(i, uvs.getY(i) * 2, t * 3);
+      }
+      trunkGeo.computeVertexNormals();
+    }
+    const barkMat = fabricMat(F.bark, { sheen: 0.6, sheenColor: 0xffb880 });
+    tree.add(new THREE.Mesh(trunkGeo, barkMat));
+    // 两根枝
+    for (const [dx, dz, h] of [[0.45, 0.1, 0.95], [-0.38, -0.15, 1.1]]) {
+      const pts = [new THREE.Vector3(0, h - 0.25, 0), new THREE.Vector3(dx * 0.5, h, dz * 0.5), new THREE.Vector3(dx, h + 0.32, dz)];
+      tree.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 10, 0.055, 8, false), barkMat));
+    }
+    // 树冠：一簇球，大的在中间
+    const balls = [[0, 1.8, 0, 0.5], [0.52, 1.52, 0.12, 0.4], [-0.5, 1.56, -0.04, 0.42], [0.12, 1.5, 0.52, 0.38], [-0.12, 1.5, -0.5, 0.4], [0.36, 2.12, -0.16, 0.36], [-0.32, 2.08, 0.2, 0.36], [0.42, 1.85, 0.42, 0.33], [-0.45, 1.88, -0.38, 0.33], [0.0, 2.38, 0.05, 0.3], [-0.4, 1.4, 0.4, 0.3]];
+    balls.forEach(([bx, by, bz, br], i) => {
+      const f = fabrics[(i + seed) % fabrics.length];
+      const m = new THREE.Mesh(ballGeo, fabricMat(f, { sheen: 0.85, sheenColor: 0xd8f0a0 }));
+      m.position.set(bx, by, bz); m.scale.setScalar(br);
+      m.rotation.y = TEX.hash2(i, seed, 3) * 6;
+      tree.add(m);
+      // 沿收口的经线缝针脚（只缝朝外的几条）
+      for (let k = 0; k < 6; k++) {
+        const phi = (k / 6) * Math.PI * 2 + m.rotation.y * -1; // 跟着球转
+        const pts = [];
+        for (let j = 1; j < 10; j++) {
+          const th = (j / 10) * Math.PI;
+          const local = new THREE.Vector3(Math.sin(th) * Math.cos(phi), Math.cos(th) * 0.86, Math.sin(th) * Math.sin(phi)).multiplyScalar(0.955);
+          pts.push(local.multiplyScalar(br).add(new THREE.Vector3(bx, by, bz)));
+        }
+        const c = new THREE.Vector3(bx, by, bz);
+        stitchesLocal.push({ pts, n: null, center: c });
+      }
+    });
+    tree.scale.setScalar(scale);
+    shadowAll(tree);
+    place(tree, x, z, seed);
+    // 球面针脚：法线 = 离球心的方向
+    tree.updateMatrixWorld(true);
+    for (const s of stitchesLocal) {
+      const pts = s.pts.map((p) => p.clone().applyMatrix4(tree.matrixWorld));
+      const c = s.center.clone().applyMatrix4(tree.matrixWorld);
+      stitches.along(pts, (p) => p.clone().sub(c).normalize(), 0.085 * scale, 0.05 * scale, 0.006);
+    }
+    stitchesLocal = [];
+    return tree;
+  }
+  stitchesLocal = [];
+  // 主角树：格子布；另外两棵小一点的陪衬
+  makeTree(1.55, -1.9, 1.35, [F.gingham, F.tweed, F.plaid, F.moss], 1);
+  makeTree(-4.2, -0.5, 1.05, [F.moss, F.gingham, F.tweed], 2);
+  makeTree(4.1, 0.9, 1.0, [F.plaid, F.tweed, F.gingham], 3);
+
+  // ---- 灌木与石头 ----
+  const bushMats = [F.moss, F.tweed, F.gingham].map((f) => fabricMat(f, { sheen: 0.85, sheenColor: 0xd8f0a0 }));
+  const stoneTex = { map: F.stone.map.clone(), normalMap: F.stone.normalMap.clone() };
+  stoneTex.map.repeat.set(3, 3); stoneTex.normalMap.repeat.set(3, 3); stoneTex.map.needsUpdate = stoneTex.normalMap.needsUpdate = true;
+  const stoneMat = fabricMat(stoneTex, { sheen: 0.4, sheenColor: 0xd0d0d0, color: 0xd8d2c8 });
+  const bush = (x, z, s, i) => {
+    const g = new THREE.Group();
+    [[0, 0.22, 0, 0.32], [0.3, 0.17, 0.05, 0.24], [-0.28, 0.16, 0.02, 0.25]].forEach(([bx, by, bz, br], k) => {
+      const m = new THREE.Mesh(ballGeo, bushMats[(i + k) % 3]);
+      m.position.set(bx, by, bz); m.scale.setScalar(br); g.add(m);
+    });
+    g.scale.setScalar(s); shadowAll(g); place(g, x, z, i);
+  };
+  bush(-0.6, -1.05, 1, 0); bush(-3.3, -1.0, 1.1, 1); bush(-2.6, 0.7, 0.9, 2); bush(2.7, -0.6, 0.8, 1); bush(-3.6, 2.1, 1.0, 2); bush(2.6, 2.7, 0.9, 0);
+  const rock = (x, z, s, ry) => {
+    const m = new THREE.Mesh(ballGeo, stoneMat);
+    m.scale.set(s * 1.2, s * 0.65, s); shadowAll(m); place(m, x, z, ry, 0.04);
+  };
+  rock(1.4, 0.6, 0.26, 0.3); rock(1.75, 0.85, 0.17, 1.2); rock(-1.5, 2.9, 0.24, 2); rock(3.2, -1.6, 0.22, 0.6); rock(-0.9, 3.7, 0.18, 1);
+
+  // ---- 灯笼：弯钩灯柱 + 挂着的灯 ----
+  let lantern;
+  {
+    const g = new THREE.Group();
+    const postPts = [new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 0.7, 0), new THREE.Vector3(0.02, 1.05, 0), new THREE.Vector3(0.14, 1.2, 0), new THREE.Vector3(0.3, 1.13, 0), new THREE.Vector3(0.33, 1.02, 0)];
+    g.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(postPts), 40, 0.045, 10, false), fabricMat(F.bark, { sheen: 0.6, sheenColor: 0xffb880 })));
+    const ironMat = fabricMat(F.iron, { sheen: 0.3, rough: 0.75 });
+    const lamp = new THREE.Group();
+    lamp.position.set(0.33, 0.8, 0);
+    const glass = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.2, 0.15), new THREE.MeshStandardMaterial({ color: 0xffd38a, emissive: new THREE.Color(0xffa040), emissiveIntensity: 6, roughness: 0.3 }));
+    lamp.add(glass);
+    for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+      const bar = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.24, 0.03), ironMat); bar.position.set(sx * 0.08, 0, sz * 0.08); lamp.add(bar);
+    }
+    const cap = new THREE.Mesh(new THREE.ConeGeometry(0.15, 0.1, 4), ironMat); cap.position.y = 0.15; cap.rotation.y = Math.PI / 4; lamp.add(cap);
+    const base = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.03, 0.2), ironMat); base.position.y = -0.115; lamp.add(base);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.03, 0.008, 6, 12), ironMat); ring.position.y = 0.21; lamp.add(ring);
+    g.add(lamp);
+    const light = new THREE.PointLight(0xffa040, 4.0, 5.5, 1.4);
+    light.position.set(0.33, 0.78, 0.0);
+    g.add(light); warmLights.push(light);
+    shadowAll(g);
+    glass.castShadow = false;
+    place(g, 0.95, 1.55, -0.4);
+    lantern = { group: g, glass, light };
+    updaters.push((t) => {
+      const f = 1 + 0.06 * Math.sin(t * 7.3) + 0.04 * Math.sin(t * 13.1 + 1);
+      light.intensity = 4.0 * f; glass.material.emissiveIntensity = 6 * f;
+      lamp.rotation.z = Math.sin(t * 0.9) * 0.03;
+    });
+  }
+
+  // ---- 针脚合成一个网格 ----
+  const stitchMesh = stitches.build(threadMat);
+  root.add(stitchMesh);
+  const stitchCount = stitches.list.length;
+
+  // ---- 灯光 ----
+  const hemi = new THREE.HemisphereLight(0x5568a0, 0x6a4422, 0.9);
+  scene.add(hemi);
+  const moon = new THREE.DirectionalLight(0xa8baff, 1.6);
+  moon.position.set(4.5, 10, -4.5);
+  moon.castShadow = true;
+  moon.shadow.mapSize.set(mobile ? 1024 : 2048, mobile ? 1024 : 2048);
+  const sc = moon.shadow.camera; sc.left = -7.5; sc.right = 7.5; sc.top = 7.5; sc.bottom = -7.5; sc.near = 1; sc.far = 30;
+  moon.shadow.bias = -0.0004; moon.shadow.normalBias = 0.02; moon.shadow.radius = 5; moon.shadow.blurSamples = 10;
+  scene.add(moon);
+  // 一点从前方来的冷色补光，让暗面不至于死黑
+  const fill = new THREE.DirectionalLight(0x6070b0, 0.5);
+  fill.position.set(-4, 3, 8);
+  scene.add(fill);
+
+  // ---- 萤火虫 ----
+  const FF = mobile ? 18 : 28;
+  const ffGeo = new THREE.BufferGeometry();
+  const ffPos = new Float32Array(FF * 3), ffSeed = new Float32Array(FF);
+  for (let i = 0; i < FF; i++) ffSeed[i] = TEX.hash2(i, 9, 4) * 100;
+  ffGeo.setAttribute('position', new THREE.BufferAttribute(ffPos, 3));
+  ffGeo.setAttribute('seed', new THREE.BufferAttribute(ffSeed, 1));
+  const ffMat = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    uniforms: { uTime: { value: 0 }, uScale: { value: 1 } },
+    vertexShader: `attribute float seed; uniform float uTime; uniform float uScale; varying float vA;
+      void main(){ vec4 mv = modelViewMatrix * vec4(position,1.0);
+        vA = 0.35 + 0.65 * pow(0.5 + 0.5 * sin(uTime * (1.3 + fract(seed) * 1.7) + seed), 3.0);
+        gl_PointSize = uScale * (0.09 + 0.07 * vA) / -mv.z; gl_Position = projectionMatrix * mv; }`,
+    fragmentShader: `varying float vA; void main(){ vec2 d = gl_PointCoord - 0.5; float r = length(d);
+        float core = smoothstep(0.12, 0.0, r); float halo = smoothstep(0.5, 0.0, r) * 0.35;
+        gl_FragColor = vec4(vec3(1.0, 0.86, 0.38) * (core * 5.0 + halo * 1.6) * vA, (core + halo) * vA); }`,
+  });
+  const fireflies = new THREE.Points(ffGeo, ffMat);
+  fireflies.frustumCulled = false;
+  root.add(fireflies);
+  const ffHome = [];
+  for (let i = 0; i < FF; i++) {
+    const a = TEX.hash2(i, 1, 8) * Math.PI * 2, r = 0.25 + TEX.hash2(i, 2, 8) * 0.7;
+    const x = Math.cos(a) * GA * r * 0.8, z = Math.sin(a) * GB * r * 0.8;
+    ffHome.push([x, z, 0.35 + TEX.hash2(i, 3, 8) * 1.3]);
+  }
+  updaters.push((t) => {
+    ffMat.uniforms.uTime.value = t;
+    for (let i = 0; i < FF; i++) {
+      const [x, z, h] = ffHome[i], s = ffSeed[i];
+      ffPos[i * 3] = x + Math.sin(t * 0.31 + s) * 0.5 + Math.sin(t * 0.73 + s * 2) * 0.2;
+      ffPos[i * 3 + 2] = z + Math.cos(t * 0.27 + s * 1.3) * 0.5;
+      ffPos[i * 3 + 1] = groundY(x, z) + h + Math.sin(t * 0.6 + s * 3) * 0.18;
+    }
+    ffGeo.attributes.position.needsUpdate = true;
+  });
+
+  return { scene, updaters, fireflies: ffMat, moon, warmLights, lantern, stitchCount };
+}
+
+// 盒式投影的 UV：按每个三角面朝向选平面，适合重复的布纹
+function boxUV(geo, scale = 1) {
+  const g = geo.index ? geo.toNonIndexed() : geo;
+  if (g !== geo) { geo.copy(g); }
+  geo.computeVertexNormals();
+  const p = geo.attributes.position, n = geo.attributes.normal, uv = new Float32Array(p.count * 2);
+  for (let i = 0; i < p.count; i += 3) {
+    let nx = 0, ny = 0, nz = 0;
+    for (let k = 0; k < 3; k++) { nx += n.getX(i + k); ny += n.getY(i + k); nz += n.getZ(i + k); }
+    const ax = Math.abs(nx), ay = Math.abs(ny), az = Math.abs(nz);
+    for (let k = 0; k < 3; k++) {
+      const x = p.getX(i + k), y = p.getY(i + k), z = p.getZ(i + k);
+      let u, v;
+      if (ax >= ay && ax >= az) { u = z; v = y; } else if (ay >= az) { u = x; v = z; } else { u = x; v = y; }
+      uv[(i + k) * 2] = u * scale; uv[(i + k) * 2 + 1] = v * scale;
+    }
+  }
+  geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+}
+
+// ==== post.js ====
+// ---------------------------------------------------------------
+// 后期：移轴景深（中间清楚、上下和四角虚）+ 泛光 + 暗角 + ACES + 颗粒
+// 思路参考 Papertrails（MIT）的 post.js：屏幕空间的移轴 CoC、金角盘形采样、高光加权、
+// 低分辨率泛光。代码是这里重新写的简化版，没有用景深贴图。
+// ---------------------------------------------------------------
+const POST_VERT = `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`;
+
+const COC_GLSL = `
+uniform vec4 uFocus; // x: 焦点 y, y: 清晰带半宽, z: 过渡宽度, w: 下方（近处）增益
+float cocAt(vec2 uv){
+  float dy = uv.y - uFocus.x;
+  float dx = (uv.x - 0.5) * 0.55;
+  float d = length(vec2(dx, dy * (dy < 0.0 ? uFocus.w : 1.0)));
+  return clamp((d - uFocus.y) / uFocus.z, 0.0, 1.0);
+}`;
+
+function makePost(renderer, { mobile }) {
+  const isGL2 = renderer.capabilities.isWebGL2;
+  const rt = (w, h, samples = 0) => new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples, depthBuffer: samples > 0 || false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
+  const T = {};
+  const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2));
+  const cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  quad.frustumCulled = false;
+  const mat = (frag, uniforms) => new THREE.ShaderMaterial({ vertexShader: POST_VERT, fragmentShader: frag, uniforms, depthTest: false, depthWrite: false });
+
+  const focus = { value: new THREE.Vector4(0.56, 0.2, 0.34, 1.25) };
+
+  // 1) 降到一半分辨率（顺便 4 点平均）
+  const mDown = mat(`varying vec2 vUv; uniform sampler2D tSrc; uniform vec2 uTexel;
+    void main(){ vec3 c = texture2D(tSrc, vUv + uTexel*vec2(-0.5,-0.5)).rgb + texture2D(tSrc, vUv + uTexel*vec2(0.5,-0.5)).rgb
+      + texture2D(tSrc, vUv + uTexel*vec2(-0.5,0.5)).rgb + texture2D(tSrc, vUv + uTexel*vec2(0.5,0.5)).rgb;
+      gl_FragColor = vec4(c*0.25, 1.0); }`, { tSrc: { value: null }, uTexel: { value: new THREE.Vector2() } });
+
+  // 2) 景深：金角盘形采样，亮的点权重大（灯笼和窗户虚化成光斑）
+  const TAPS = mobile ? 16 : 28;
+  const mDof = mat(`varying vec2 vUv; uniform sampler2D tSrc; uniform vec2 uTexel; uniform float uMaxR; ${COC_GLSL}
+    void main(){
+      float coc = cocAt(vUv);
+      float r = coc * uMaxR;
+      vec3 acc = vec3(0.0); float wsum = 0.0;
+      for (int i = 0; i < ${TAPS}; i++){
+        float fi = float(i);
+        float rr = sqrt((fi + 0.5) / ${TAPS}.0) * r;
+        float a = fi * 2.39996323;
+        vec2 o = vec2(cos(a), sin(a)) * rr * uTexel;
+        vec3 s = texture2D(tSrc, vUv + o).rgb;
+        float l = dot(s, vec3(0.299, 0.587, 0.114));
+        float w = 1.0 + 1.6 * smoothstep(0.8, 3.0, l);
+        acc += s * w; wsum += w;
+      }
+      gl_FragColor = vec4(acc / wsum, coc);
+    }`, { tSrc: { value: null }, uTexel: { value: new THREE.Vector2() }, uMaxR: { value: 10 }, uFocus: focus });
+
+  // 3) 泛光：取亮部 + 两级可分离高斯
+  const mBright = mat(`varying vec2 vUv; uniform sampler2D tSrc; uniform float uTh;
+    void main(){ vec3 c = texture2D(tSrc, vUv).rgb; float l = max(c.r, max(c.g, c.b));
+      gl_FragColor = vec4(c * smoothstep(uTh, uTh * 2.2, l), 1.0); }`, { tSrc: { value: null }, uTh: { value: 0.9 } });
+  const mBlur = mat(`varying vec2 vUv; uniform sampler2D tSrc; uniform vec2 uDir;
+    void main(){ vec3 c = texture2D(tSrc, vUv).rgb * 0.227;
+      c += (texture2D(tSrc, vUv + uDir*1.385).rgb + texture2D(tSrc, vUv - uDir*1.385).rgb) * 0.316;
+      c += (texture2D(tSrc, vUv + uDir*3.231).rgb + texture2D(tSrc, vUv - uDir*3.231).rgb) * 0.070;
+      gl_FragColor = vec4(c, 1.0); }`, { tSrc: { value: null }, uDir: { value: new THREE.Vector2() } });
+
+  // 4) 合成
+  const mComp = mat(`varying vec2 vUv; uniform sampler2D tScene; uniform sampler2D tDof; uniform sampler2D tB1; uniform sampler2D tB2;
+    uniform float uExposure; uniform float uBloom; uniform float uTime; uniform vec2 uRes; ${COC_GLSL}
+    vec3 aces(vec3 x){ const float a=2.51, b=0.03, c=2.43, d=0.59, e=0.14; return clamp((x*(a*x+b))/(x*(c*x+d)+e), 0.0, 1.0); }
+    vec3 toSRGB(vec3 c){ return mix(c * 12.92, 1.055 * pow(c, vec3(1.0/2.4)) - 0.055, step(0.0031308, c)); }
+    float h12(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+    void main(){
+      vec3 sharp = texture2D(tScene, vUv).rgb;
+      vec4 dof = texture2D(tDof, vUv);
+      float k = smoothstep(0.02, 0.35, cocAt(vUv));
+      vec3 c = mix(sharp, dof.rgb, k);
+      c += (texture2D(tB1, vUv).rgb * 0.6 + texture2D(tB2, vUv).rgb * 0.8) * uBloom;
+      c *= uExposure;
+      // 暗角：四周压暗一点，像微距镜头
+      vec2 q = vUv - 0.5; q.x *= uRes.x / uRes.y * 0.75;
+      c *= mix(1.0, 0.55, smoothstep(0.35, 0.95, length(q)));
+      c = aces(c);
+      // 冷暖分离：暗部偏蓝、亮部偏暖
+      float l = dot(c, vec3(0.299, 0.587, 0.114));
+      c = mix(c * vec3(0.92, 0.97, 1.1), c * vec3(1.05, 1.0, 0.92), smoothstep(0.15, 0.7, l));
+      c = toSRGB(clamp(c, 0.0, 1.0));
+      c += (h12(vUv * uRes + fract(uTime) * 91.0) - 0.5) * 0.028;
+      gl_FragColor = vec4(c, 1.0);
+    }`, {
+    tScene: { value: null }, tDof: { value: null }, tB1: { value: null }, tB2: { value: null },
+    uExposure: { value: 1.35 }, uBloom: { value: 0.9 }, uTime: { value: 0 }, uRes: { value: new THREE.Vector2() }, uFocus: focus,
+  });
+
+  let W = 1, H = 1;
+  function setSize(w, h) {
+    W = w; H = h;
+    for (const k in T) T[k].dispose();
+    T.scene = rt(w, h, isGL2 ? (mobile ? 2 : 4) : 0);
+    T.scene.depthBuffer = true;
+    const hw = Math.max(1, w >> 1), hh = Math.max(1, h >> 1);
+    T.half = rt(hw, hh); T.dof = rt(hw, hh);
+    T.q1 = rt(Math.max(1, w >> 2), Math.max(1, h >> 2)); T.q2 = rt(Math.max(1, w >> 2), Math.max(1, h >> 2));
+    T.e1 = rt(Math.max(1, w >> 3), Math.max(1, h >> 3)); T.e2 = rt(Math.max(1, w >> 3), Math.max(1, h >> 3));
+    mComp.uniforms.uRes.value.set(w, h);
+  }
+  function pass(m, target) { quad.material = m; renderer.setRenderTarget(target); renderer.render(quad, cam); }
+
+  function render(scene, camera, t, opts = {}) {
+    renderer.setRenderTarget(T.scene);
+    renderer.render(scene, camera);
+    // 半分辨率
+    mDown.uniforms.tSrc.value = T.scene.texture; mDown.uniforms.uTexel.value.set(1 / W, 1 / H);
+    pass(mDown, T.half);
+    // 景深（最大半径按画面高度缩放）
+    mDof.uniforms.tSrc.value = T.half.texture; mDof.uniforms.uTexel.value.set(1 / T.half.width, 1 / T.half.height);
+    mDof.uniforms.uMaxR.value = (T.half.height / 540) * 11 * (opts.dofScale ?? 1);
+    pass(mDof, T.dof);
+    // 泛光
+    mBright.uniforms.tSrc.value = T.half.texture; pass(mBright, T.q1);
+    mBlur.uniforms.tSrc.value = T.q1.texture; mBlur.uniforms.uDir.value.set(1 / T.q1.width, 0); pass(mBlur, T.q2);
+    mBlur.uniforms.tSrc.value = T.q2.texture; mBlur.uniforms.uDir.value.set(0, 1 / T.q1.height); pass(mBlur, T.q1);
+    mDown.uniforms.tSrc.value = T.q1.texture; mDown.uniforms.uTexel.value.set(1 / T.q1.width, 1 / T.q1.height); pass(mDown, T.e1);
+    mBlur.uniforms.tSrc.value = T.e1.texture; mBlur.uniforms.uDir.value.set(1.5 / T.e1.width, 0); pass(mBlur, T.e2);
+    mBlur.uniforms.tSrc.value = T.e2.texture; mBlur.uniforms.uDir.value.set(0, 1.5 / T.e1.height); pass(mBlur, T.e1);
+    // 合成到屏幕
+    Object.assign(mComp.uniforms, {});
+    mComp.uniforms.tScene.value = T.scene.texture; mComp.uniforms.tDof.value = T.dof.texture;
+    mComp.uniforms.tB1.value = T.q1.texture; mComp.uniforms.tB2.value = T.e1.texture;
+    mComp.uniforms.uTime.value = t;
+    if (opts.exposure != null) mComp.uniforms.uExposure.value = opts.exposure;
+    if (opts.bloom != null) mComp.uniforms.uBloom.value = opts.bloom;
+    pass(mComp, null);
+  }
+  return { setSize, render, focus: focus.value, uniforms: mComp.uniforms };
+}
+
+// ==== main.js ====
+// ---------------------------------------------------------------
+// 入口：渲染器、相机（俯视约 40°，慢慢转，可拖动）、自适应画质
+// ---------------------------------------------------------------
+const params = new URLSearchParams(location.search);
+const SHOT = params.has('shot'); // 截图模式：时间和机位固定
+const mobile = params.has('mobile') || (matchMedia('(pointer: coarse)').matches && Math.min(innerWidth, innerHeight) < 820);
+
+const canvas = document.getElementById('c');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', preserveDrawingBuffer: SHOT });
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFShadowMap; // PCF 才认 shadow.radius，边缘更软
+renderer.toneMapping = THREE.NoToneMapping;
+renderer.info.autoReset = false; // 一帧里有好几个后期 pass，手动清零才能统计整帧
+
+let distScale = 1;
+let dpr = Math.min(window.devicePixelRatio || 1, mobile ? 1.6 : 2);
+const post = makePost(renderer, { mobile });
+
+const status = document.getElementById('status');
+status.textContent = '正在缝……';
+if (SHOT) document.body.classList.add('shot');
+
+const camera = new THREE.PerspectiveCamera(26, 1, 0.5, 80);
+const target = new THREE.Vector3(-0.25, 0.7, 0.0);
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const view = { az: 0.0, pitch: (40 * Math.PI) / 180, dist: 16.5, autoSpin: !SHOT && !reduceMotion };
+const HERO_AZ = 0.0;
+
+function resize() {
+  const w = innerWidth, h = innerHeight;
+  renderer.setPixelRatio(dpr);
+  renderer.setSize(w, h, false);
+  canvas.style.width = w + 'px'; canvas.style.height = h + 'px';
+  camera.aspect = w / h;
+  // 竖屏：视角放宽一点，再按需要的水平视野把相机拉远，整块布才放得进画面
+  const a = w / h;
+  camera.fov = a < 1 ? 36 : 26;
+  const needHalfTan = Math.tan((13 * Math.PI) / 180) * 1.5; // 横屏 3:2 时的水平半视角
+  distScale = a < 1.5 ? Math.max(1, (needHalfTan / (Math.tan((camera.fov * Math.PI) / 360) * a)) * 0.74) : 1;
+  camera.updateProjectionMatrix();
+  post.setSize(Math.round(w * dpr), Math.round(h * dpr));
+}
+
+// 先让“正在缝”显示出来，再开始生成纹理（纹理生成会占住主线程一两秒）
+requestAnimationFrame(() => setTimeout(start, 30));
+
+function start() {
+  const t0 = performance.now();
+  const world = buildScene({ mobile });
+  const buildMs = performance.now() - t0;
+  resize();
+  addEventListener('resize', resize);
+  status.textContent = '';
+  document.body.classList.add('ready');
+
+  // ---- 拖动旋转 / 滚轮与双指缩放 ----
+  const pointers = new Map();
+  let lastPinch = 0, idleT = 0;
+  canvas.addEventListener('pointerdown', (e) => { canvas.setPointerCapture(e.pointerId); pointers.set(e.pointerId, [e.clientX, e.clientY]); view.autoSpin = false; idleT = 0; });
+  canvas.addEventListener('pointermove', (e) => {
+    if (!pointers.has(e.pointerId)) return;
+    const [px, py] = pointers.get(e.pointerId);
+    pointers.set(e.pointerId, [e.clientX, e.clientY]);
+    if (pointers.size === 1) {
+      view.az -= (e.clientX - px) * 0.006;
+      view.pitch = Math.min(1.2, Math.max(0.42, view.pitch + (e.clientY - py) * 0.004));
+    } else if (pointers.size === 2) {
+      const [a, b] = [...pointers.values()];
+      const d = Math.hypot(a[0] - b[0], a[1] - b[1]);
+      if (lastPinch) view.dist = Math.min(30, Math.max(9, view.dist * (lastPinch / d)));
+      lastPinch = d;
+    }
+  });
+  const up = (e) => { pointers.delete(e.pointerId); if (pointers.size < 2) lastPinch = 0; };
+  canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', up);
+  canvas.addEventListener('wheel', (e) => { e.preventDefault(); view.dist = Math.min(30, Math.max(9, view.dist * (1 + e.deltaY * 0.001))); }, { passive: false });
+
+  // ---- 主循环 ----
+  let last = performance.now(), t = SHOT ? Number(params.get('t') || 6) : 0;
+  const frameTimes = [];
+  const fpsEl = params.has('fps') ? Object.assign(document.body.appendChild(document.createElement('div')), { id: 'fps' }) : null;
+  let fpsAcc = 0, fpsN = 0;
+  let tuned = false;
+  function frame(now) {
+    const dt = Math.min(0.05, (now - last) / 1000); last = now;
+    if (!SHOT) t += dt;
+    if (!view.autoSpin && pointers.size === 0) { idleT += dt; if (idleT > 6 && !reduceMotion) view.autoSpin = true; }
+    if (view.autoSpin) view.az += dt * 0.07;
+    const az = SHOT ? Number(params.get('az') || HERO_AZ) : view.az;
+    const pitch = SHOT && params.has('pitch') ? (Number(params.get('pitch')) * Math.PI) / 180 : view.pitch;
+    const dist = (SHOT && params.has('dist') ? Number(params.get('dist')) : view.dist) * distScale;
+    camera.position.set(target.x + Math.sin(az) * Math.cos(pitch) * dist, target.y + Math.sin(pitch) * dist, target.z + Math.cos(az) * Math.cos(pitch) * dist);
+    camera.lookAt(target);
+    renderer.info.reset();
+    world.updaters.forEach((f) => f(t));
+    world.fireflies.uniforms.uScale.value = renderer.domElement.height / (2 * Math.tan((camera.fov * Math.PI) / 360));
+    post.render(world.scene, camera, t, { dofScale: params.has('nodof') ? 0 : 1 });
+
+    // 自适应画质：前两秒太慢就降分辨率
+    if (!tuned && !SHOT) {
+      frameTimes.push(dt);
+      if (frameTimes.length === 90) {
+        const avg = frameTimes.slice(30).reduce((a, b) => a + b, 0) / 60;
+        if (avg > 0.024 && dpr > 1) { dpr = Math.max(1, dpr - 0.4); resize(); frameTimes.length = 0; }
+        else tuned = true;
+      }
+    }
+    if (fpsEl) { fpsAcc += dt; fpsN++; if (fpsAcc > 0.5) { fpsEl.textContent = `${Math.round(fpsN / fpsAcc)} fps · ${dpr.toFixed(1)}x · ${renderer.info.render.calls} calls`; fpsAcc = 0; fpsN = 0; } }
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+  window.__diorama = { ready: true, buildMs, renderer, view, post, world, get dpr() { return dpr; } };
+}
+
+}
+
+</script>

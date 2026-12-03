@@ -1,0 +1,21 @@
+<title>拼布月夜</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+  :root { color-scheme: dark; }
+  html, body { margin: 0; height: 100%; background: #07080f; overflow: hidden; }
+  body { font: 14px/1.5 "PingFang SC", "Noto Sans SC", system-ui, sans-serif; color: #e9dfc6; }
+  #c { position: fixed; inset: 0; display: block; touch-action: none; }
+  #status { position: fixed; inset: 0; display: grid; place-items: center; letter-spacing: .3em; font-size: 15px; color: #d8cba8; pointer-events: none; transition: opacity .8s; }
+  #hint { position: fixed; left: 50%; bottom: calc(18px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); padding: 6px 14px; border-radius: 999px;
+    background: rgba(14, 12, 20, .45); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); font-size: 12px; letter-spacing: .12em; color: #d9ccaa;
+    opacity: 0; transition: opacity 1.2s 1s; pointer-events: none; white-space: nowrap; }
+  body.ready #hint { opacity: .85; }
+  body.shot #hint { display: none; }
+  #fps { position: fixed; left: 10px; top: calc(10px + env(safe-area-inset-top, 0px)); font: 11px ui-monospace, monospace; color: #cfe0a0; background: rgba(0,0,0,.4); padding: 3px 7px; border-radius: 4px; }
+</style>
+<canvas id="c"></canvas>
+<div id="status"></div>
+<div id="hint">拖动旋转 · 滚轮或双指缩放</div>
+<script type="module">
+/*__BUNDLE__*/
+</script>

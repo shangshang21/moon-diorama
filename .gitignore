@@ -1,0 +1,4 @@
+.DS_Store
+node_modules/
+tools/logs/*.log
+tools/logs/*.last.txt

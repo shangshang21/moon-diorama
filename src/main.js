@@ -1,0 +1,113 @@
+// ---------------------------------------------------------------
+// 入口：渲染器、相机（俯视约 40°，慢慢转，可拖动）、自适应画质
+// ---------------------------------------------------------------
+const params = new URLSearchParams(location.search);
+const SHOT = params.has('shot'); // 截图模式：时间和机位固定
+const mobile = params.has('mobile') || (matchMedia('(pointer: coarse)').matches && Math.min(innerWidth, innerHeight) < 820);
+
+const canvas = document.getElementById('c');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', preserveDrawingBuffer: SHOT });
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFShadowMap; // PCF 才认 shadow.radius，边缘更软
+renderer.toneMapping = THREE.NoToneMapping;
+renderer.info.autoReset = false; // 一帧里有好几个后期 pass，手动清零才能统计整帧
+
+let distScale = 1;
+let dpr = Math.min(window.devicePixelRatio || 1, mobile ? 1.6 : 2);
+const post = makePost(renderer, { mobile });
+
+const status = document.getElementById('status');
+status.textContent = '正在缝……';
+if (SHOT) document.body.classList.add('shot');
+
+const camera = new THREE.PerspectiveCamera(26, 1, 0.5, 80);
+const target = new THREE.Vector3(-0.25, 0.7, 0.0);
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const view = { az: 0.0, pitch: (40 * Math.PI) / 180, dist: 16.5, autoSpin: !SHOT && !reduceMotion };
+const HERO_AZ = 0.0;
+
+function resize() {
+  const w = innerWidth, h = innerHeight;
+  renderer.setPixelRatio(dpr);
+  renderer.setSize(w, h, false);
+  canvas.style.width = w + 'px'; canvas.style.height = h + 'px';
+  camera.aspect = w / h;
+  // 竖屏：视角放宽一点，再按需要的水平视野把相机拉远，整块布才放得进画面
+  const a = w / h;
+  camera.fov = a < 1 ? 36 : 26;
+  const needHalfTan = Math.tan((13 * Math.PI) / 180) * 1.5; // 横屏 3:2 时的水平半视角
+  distScale = a < 1.5 ? Math.max(1, (needHalfTan / (Math.tan((camera.fov * Math.PI) / 360) * a)) * 0.74) : 1;
+  camera.updateProjectionMatrix();
+  post.setSize(Math.round(w * dpr), Math.round(h * dpr));
+}
+
+// 先让“正在缝”显示出来，再开始生成纹理（纹理生成会占住主线程一两秒）
+requestAnimationFrame(() => setTimeout(start, 30));
+
+function start() {
+  const t0 = performance.now();
+  const world = buildScene({ mobile });
+  const buildMs = performance.now() - t0;
+  resize();
+  addEventListener('resize', resize);
+  status.textContent = '';
+  document.body.classList.add('ready');
+
+  // ---- 拖动旋转 / 滚轮与双指缩放 ----
+  const pointers = new Map();
+  let lastPinch = 0, idleT = 0;
+  canvas.addEventListener('pointerdown', (e) => { canvas.setPointerCapture(e.pointerId); pointers.set(e.pointerId, [e.clientX, e.clientY]); view.autoSpin = false; idleT = 0; });
+  canvas.addEventListener('pointermove', (e) => {
+    if (!pointers.has(e.pointerId)) return;
+    const [px, py] = pointers.get(e.pointerId);
+    pointers.set(e.pointerId, [e.clientX, e.clientY]);
+    if (pointers.size === 1) {
+      view.az -= (e.clientX - px) * 0.006;
+      view.pitch = Math.min(1.2, Math.max(0.42, view.pitch + (e.clientY - py) * 0.004));
+    } else if (pointers.size === 2) {
+      const [a, b] = [...pointers.values()];
+      const d = Math.hypot(a[0] - b[0], a[1] - b[1]);
+      if (lastPinch) view.dist = Math.min(30, Math.max(9, view.dist * (lastPinch / d)));
+      lastPinch = d;
+    }
+  });
+  const up = (e) => { pointers.delete(e.pointerId); if (pointers.size < 2) lastPinch = 0; };
+  canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', up);
+  canvas.addEventListener('wheel', (e) => { e.preventDefault(); view.dist = Math.min(30, Math.max(9, view.dist * (1 + e.deltaY * 0.001))); }, { passive: false });
+
+  // ---- 主循环 ----
+  let last = performance.now(), t = SHOT ? Number(params.get('t') || 6) : 0;
+  const frameTimes = [];
+  const fpsEl = params.has('fps') ? Object.assign(document.body.appendChild(document.createElement('div')), { id: 'fps' }) : null;
+  let fpsAcc = 0, fpsN = 0;
+  let tuned = false;
+  function frame(now) {
+    const dt = Math.min(0.05, (now - last) / 1000); last = now;
+    if (!SHOT) t += dt;
+    if (!view.autoSpin && pointers.size === 0) { idleT += dt; if (idleT > 6 && !reduceMotion) view.autoSpin = true; }
+    if (view.autoSpin) view.az += dt * 0.07;
+    const az = SHOT ? Number(params.get('az') || HERO_AZ) : view.az;
+    const pitch = SHOT && params.has('pitch') ? (Number(params.get('pitch')) * Math.PI) / 180 : view.pitch;
+    const dist = (SHOT && params.has('dist') ? Number(params.get('dist')) : view.dist) * distScale;
+    camera.position.set(target.x + Math.sin(az) * Math.cos(pitch) * dist, target.y + Math.sin(pitch) * dist, target.z + Math.cos(az) * Math.cos(pitch) * dist);
+    camera.lookAt(target);
+    renderer.info.reset();
+    world.updaters.forEach((f) => f(t));
+    world.fireflies.uniforms.uScale.value = renderer.domElement.height / (2 * Math.tan((camera.fov * Math.PI) / 360));
+    post.render(world.scene, camera, t, { dofScale: params.has('nodof') ? 0 : 1 });
+
+    // 自适应画质：前两秒太慢就降分辨率
+    if (!tuned && !SHOT) {
+      frameTimes.push(dt);
+      if (frameTimes.length === 90) {
+        const avg = frameTimes.slice(30).reduce((a, b) => a + b, 0) / 60;
+        if (avg > 0.024 && dpr > 1) { dpr = Math.max(1, dpr - 0.4); resize(); frameTimes.length = 0; }
+        else tuned = true;
+      }
+    }
+    if (fpsEl) { fpsAcc += dt; fpsN++; if (fpsAcc > 0.5) { fpsEl.textContent = `${Math.round(fpsN / fpsAcc)} fps · ${dpr.toFixed(1)}x · ${renderer.info.render.calls} calls`; fpsAcc = 0; fpsN = 0; } }
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+  window.__diorama = { ready: true, buildMs, renderer, view, post, world, get dpr() { return dpr; } };
+}
