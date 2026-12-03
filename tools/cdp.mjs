@@ -17,7 +17,8 @@ export async function launch({ width = 1280, height = 800, mobile = false, dpr =
   const proc = spawn(bin, [
     '--headless=new', '--remote-debugging-pipe', `--user-data-dir=${userDir}`,
     '--no-first-run', '--no-default-browser-check', '--autoplay-policy=no-user-gesture-required',
-    '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--allow-file-access-from-files',
+    ...(process.env.GPU ? ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist', '--disable-frame-rate-limit', '--disable-gpu-vsync'] : ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader']),
+    '--allow-file-access-from-files',
     `--window-size=${width},${height}`,
     ...(process.env.CHROME_ARGS ? process.env.CHROME_ARGS.split(' ') : []),
   ], { stdio: ['ignore', 'ignore', 'pipe', 'pipe', 'pipe'] });

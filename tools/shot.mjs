@@ -6,7 +6,7 @@ const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..')
 const page = await launch({ width: +w, height: +h, mobile: q.includes('mobile'), dpr: 1 });
 await page.goto('file://' + path.join(root, process.env.PAGE || 'dist/index.html') + '?' + q);
 let ok = false;
-for (let i = 0; i < 120; i++) { await sleep(500); ok = await page.eval('!!(window.__diorama && window.__diorama.ready)').catch(() => false); if (ok) break; }
+for (let i = 0; i < 40; i++) { await sleep(500); ok = await page.eval('!!(window.__diorama && window.__diorama.ready)').catch(() => false); if (ok) break; }
 await sleep(+(process.env.WAIT || 3000));
 const info = await page.eval('JSON.stringify({ready: !!window.__diorama, buildMs: window.__diorama && Math.round(window.__diorama.buildMs), gl2: window.__diorama && window.__diorama.renderer.capabilities.isWebGL2, calls: window.__diorama && window.__diorama.renderer.info.render.calls, tris: window.__diorama && window.__diorama.renderer.info.render.triangles})').catch((e) => String(e));
 await page.shot(out);

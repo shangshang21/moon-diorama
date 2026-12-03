@@ -23,7 +23,7 @@ function makePost(renderer, { mobile }) {
   quad.frustumCulled = false;
   const mat = (frag, uniforms) => new THREE.ShaderMaterial({ vertexShader: POST_VERT, fragmentShader: frag, uniforms, depthTest: false, depthWrite: false });
 
-  const focus = { value: new THREE.Vector4(0.56, 0.2, 0.34, 1.25) };
+  const focus = { value: new THREE.Vector4(0.58, 0.22, 0.36, 1.0) };
 
   // 1) 降到一半分辨率（顺便 4 点平均）
   const mDown = mat(`varying vec2 vUv; uniform sampler2D tSrc; uniform vec2 uTexel;
@@ -111,7 +111,7 @@ function makePost(renderer, { mobile }) {
     pass(mDown, T.half);
     // 景深（最大半径按画面高度缩放）
     mDof.uniforms.tSrc.value = T.half.texture; mDof.uniforms.uTexel.value.set(1 / T.half.width, 1 / T.half.height);
-    mDof.uniforms.uMaxR.value = (T.half.height / 540) * 11 * (opts.dofScale ?? 1);
+    mDof.uniforms.uMaxR.value = (T.half.height / 540) * 9 * (opts.dofScale ?? 1);
     pass(mDof, T.dof);
     // 泛光
     mBright.uniforms.tSrc.value = T.half.texture; pass(mBright, T.q1);

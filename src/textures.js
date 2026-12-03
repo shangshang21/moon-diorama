@@ -188,7 +188,15 @@ function swatch(kind, opt) {
 // ---- 拼布地面：一整张，覆盖世界坐标 x,z ∈ [-HALF, HALF] ----
 const GROUND_HALF = 6.4;
 // 小路：从前沿弯到小屋门口（世界坐标）
-const PATH_PTS = [[0.9, 5.2], [0.55, 3.6], [-0.15, 2.4], [0.1, 1.3], [-0.45, 0.35], [-1.15, -0.25], [-1.45, -0.7]];
+const PATH_PTS = [[0.35, 5.0], [0.15, 3.8], [-0.5, 2.75], [-0.2, 1.65], [-0.85, 0.75], [-1.55, 0.2], [-1.8, -0.2]];
+// 湖：右后方一大片，岸线带一点起伏。返回 0（陆地）到 1（水下）
+const LAKE = { cx: 3.7, cz: -1.7, rx: 3.5, rz: 2.7 };
+function lakeMask(x, z) {
+  const dx = (x - LAKE.cx) / LAKE.rx, dz = (z - LAKE.cz) / LAKE.rz;
+  const a = Math.atan2(dz, dx);
+  const d = Math.hypot(dx, dz) + 0.05 * Math.sin(a * 5 + 1) + 0.03 * Math.sin(a * 11);
+  return smooth(1.0, 0.82, d);
+}
 const PATH_HALF = 0.42;
 function pathDist(x, z) {
   let best = 1e9;
@@ -253,8 +261,11 @@ function groundTexture(size) {
   // 每块布的面料：0 格子 1 花呢 2 碎花平纹 3 针织 4 苏格兰格
   const kindOf = (ci, cj) => { const r = hash2(ci, cj, 77); return r < 0.13 ? 0 : r < 0.45 ? 1 : r < 0.66 ? 2 : r < 0.9 ? 3 : 4; };
 
+  const lift = new Float32Array(size * size); // 绗缝鼓包的高度，给地面网格做真位移
   const P = paint(size, size, (x, y, o) => {
     const u = x / size, v = y / size;
+    const wx = (u - 0.5) * GROUND_HALF * 2, wz = (v - 0.5) * GROUND_HALF * 2;
+    const lm = lakeMask(wx, wz);
     const pd = sampleSdf(u, v) * ppu; // 离小路中心线的像素距离
     const halfPx = PATH_HALF * ppu;
     let col, h;
@@ -313,7 +324,8 @@ function groundTexture(size) {
       }
     }
     col = mix3(col, gTone > 0 ? [255, 250, 220] : [0, 0, 0], Math.abs(gTone));
-    h = pillow * 15 + h;
+    h = pillow * 5 + h;
+    let lf = pillow;
     // 接缝的沟和缝份阴影
     col = mix3(col, [0, 0, 0], (1 - smooth(0, 7, ds)) * 0.5 + (1 - pillow) * 0.12);
     // 沿接缝内侧的一圈平针（虚线），不是每块都缝
@@ -337,17 +349,70 @@ function groundTexture(size) {
       const edge = halfPx - 9;
       if (Math.abs(pd - edge) < 2 && (y * 0.7 + x * 0.7) % 16 < 9) { pc = thread; ph += 2.2; }
       const t = smooth(halfPx + 5, halfPx - 1, pd);
-      col = mix3(col, pc, t); h = h * (1 - t) + ph * t;
+      col = mix3(col, pc, t); h = h * (1 - t) + ph * t; lf = lf * (1 - t) + 0.45 * t;
       // 路边压一道缝
       col = mix3(col, [0, 0, 0], (1 - smooth(0, 4, Math.abs(pd - halfPx))) * 0.4);
     }
+    // 湖底：深蓝，不鼓
+    if (lm > 0.3) { const t = smooth(0.3, 0.7, lm); col = mix3(col, [18, 26, 58], t); lf *= 1 - t; }
+    lift[y * size + x] = lf;
     o[0] = col[0]; o[1] = col[1]; o[2] = col[2]; o[3] = h;
   });
   fuzz(P, (size * size) / 55, [210, 225, 160], 0.11, 6, 21);
   return {
     map: toTexture(P.canvas, { aniso: 16 }),
-    normalMap: toTexture(normalCanvas(P, 0.9), { srgb: false, aniso: 16 }),
+    normalMap: toTexture(normalCanvas(P, 1.1), { srgb: false, aniso: 16 }),
+    // 世界坐标取鼓包高度（双线性）
+    liftAt(x, z) {
+      const fx = Math.max(0, Math.min(size - 1.001, (x / (GROUND_HALF * 2) + 0.5) * size - 0.5));
+      const fy = Math.max(0, Math.min(size - 1.001, (z / (GROUND_HALF * 2) + 0.5) * size - 0.5));
+      const ix = Math.floor(fx), iy = Math.floor(fy), tx = fx - ix, ty = fy - iy, k = iy * size + ix;
+      return (lift[k] * (1 - tx) + lift[k + 1] * tx) * (1 - ty) + (lift[k + size] * (1 - tx) + lift[k + size + 1] * tx) * ty;
+    },
   };
+}
+
+// 天幕：深蓝棉布，斜向绗缝，绣上四角星
+function skyTexture(w, h) {
+  const stars = [];
+  for (let i = 0; i < 26; i++) stars.push([hash2(i, 1, 70) * w, hash2(i, 2, 70) * h * 0.85, 5 + hash2(i, 3, 70) * 9]);
+  const P = paint(w, h, (x, y, o) => {
+    const wv = weave(x, y, 4);
+    const m = fbm(x * 0.01, y * 0.01, 71, 3);
+    let col = mix3([10, 16, 44], [26, 38, 86], m * 0.9);
+    col = mix3(col, [0, 0, 0], (1 - wv.h) * 0.35);
+    let hh = wv.h;
+    // 斜向绗缝线：压下去，留一道浅色针脚
+    const q = 46, a = ((x + y) % q + q) % q, b = ((x - y) % q + q) % q;
+    const dq = Math.min(a, q - a, b, q - b);
+    hh += smooth(0, 14, dq) * 4;
+    col = mix3(col, [0, 0, 0], (1 - smooth(0, 4, dq)) * 0.35);
+    if (dq < 1.2 && ((x + y * 0.3) % 11) < 6) { col = mix3(col, [70, 84, 130], 0.45); hh += 1.0; }
+    for (const [sx, sy, sr] of stars) {
+      const dx = x - sx, dy = y - sy;
+      if (Math.abs(dx) > sr || Math.abs(dy) > sr) continue;
+      // 四角星：两条细菱形相交
+      const star = Math.max(1 - (Math.abs(dx) / (sr * 0.22) + Math.abs(dy) / sr), 1 - (Math.abs(dy) / (sr * 0.22) + Math.abs(dx) / sr));
+      if (star > 0) { col = mix3([238, 205, 120], [255, 240, 190], star); hh += 2 + star * 2; }
+    }
+    o[0] = col[0]; o[1] = col[1]; o[2] = col[2]; o[3] = hh;
+  });
+  fuzz(P, (w * h) / 120, [90, 110, 170], 0.12, 6, 72);
+  const map = toTexture(P.canvas, { aniso: 4 }); map.wrapS = map.wrapT = THREE.ClampToEdgeWrapping;
+  return { map, normalMap: toTexture(normalCanvas(P, 1.0), { srgb: false, aniso: 4 }), stars };
+}
+
+// 绒毛噪声：每个像素一根纤维的“长度”，壳层按它决定画不画
+function furTexture(size = 256) {
+  const d = new Uint8Array(size * size * 4);
+  for (let i = 0; i < size * size; i++) {
+    const v = Math.pow(hash2(i % size, Math.floor(i / size), 99), 1.8) * 255;
+    d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = v; d[i * 4 + 3] = 255;
+  }
+  const t = new THREE.DataTexture(d, size, size, THREE.RGBAFormat);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.NearestFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true;
+  t.needsUpdate = true;
+  return t;
 }
 
 // 木桌
@@ -386,4 +451,4 @@ function woolTexture() {
   return { map: toTexture(P.canvas, { aniso: 2 }), normalMap: toTexture(normalCanvas(P, 1.5), { srgb: false, aniso: 2 }) };
 }
 
-const TEX = { swatch, groundTexture, woodTexture, windowTexture, woolTexture, GROUND_HALF, PATH_PTS, PATH_HALF, fbm, vnoise, hash2 };
+const TEX = { swatch, groundTexture, woodTexture, windowTexture, woolTexture, skyTexture, furTexture, lakeMask, LAKE, GROUND_HALF, PATH_PTS, PATH_HALF, fbm, vnoise, hash2, normalCanvas, toTexture, makeCanvas };

@@ -11,7 +11,7 @@ const pairs = m[1].split(',').map((s) => s.trim()).filter(Boolean).map((s) => {
   return `${exported || local}:${local}`;
 });
 three = three.slice(0, m.index) + `\nconst THREE={${pairs.join(',')}};\n`;
-const files = ['textures.js', 'scene.js', 'post.js', 'main.js'].map((f) => `// ==== ${f} ====\n` + fs.readFileSync(path.join(root, 'src', f), 'utf8'));
+const files = ['swatches.gen.js', 'textures.js', 'fabricmat.js', 'scene.js', 'post.js', 'main.js'].map((f) => `// ==== ${f} ====\n` + fs.readFileSync(path.join(root, 'src', f), 'utf8'));
 const bundle = `${three}\n{\n${files.join('\n')}\n}\n`;
 const html = fs.readFileSync(path.join(root, 'index.template.html'), 'utf8').replace('/*__BUNDLE__*/', () => bundle);
 fs.mkdirSync(path.join(root, 'dist'), { recursive: true });

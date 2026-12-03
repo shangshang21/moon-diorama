@@ -20,10 +20,10 @@ const status = document.getElementById('status');
 status.textContent = '正在缝……';
 if (SHOT) document.body.classList.add('shot');
 
-const camera = new THREE.PerspectiveCamera(26, 1, 0.5, 80);
-const target = new THREE.Vector3(-0.25, 0.7, 0.0);
+const camera = new THREE.PerspectiveCamera(30, 1, 0.3, 90);
+const target = new THREE.Vector3(0.0, 0.6, -0.4);
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
-const view = { az: 0.0, pitch: (40 * Math.PI) / 180, dist: 16.5, autoSpin: !SHOT && !reduceMotion };
+const view = { az: 0.0, pitch: (27 * Math.PI) / 180, dist: 14.5, autoSpin: !SHOT && !reduceMotion };
 const HERO_AZ = 0.0;
 
 function resize() {
@@ -34,15 +34,15 @@ function resize() {
   camera.aspect = w / h;
   // 竖屏：视角放宽一点，再按需要的水平视野把相机拉远，整块布才放得进画面
   const a = w / h;
-  camera.fov = a < 1 ? 36 : 26;
-  const needHalfTan = Math.tan((13 * Math.PI) / 180) * 1.5; // 横屏 3:2 时的水平半视角
-  distScale = a < 1.5 ? Math.max(1, (needHalfTan / (Math.tan((camera.fov * Math.PI) / 360) * a)) * 0.74) : 1;
+  camera.fov = a < 1 ? 40 : 30;
+  const needHalfTan = Math.tan((15 * Math.PI) / 180) * 1.5; // 横屏 3:2 时的水平半视角
+  distScale = a < 1.5 ? Math.max(1, (needHalfTan / (Math.tan((camera.fov * Math.PI) / 360) * a)) * 0.7) : 1;
   camera.updateProjectionMatrix();
   post.setSize(Math.round(w * dpr), Math.round(h * dpr));
 }
 
 // 先让“正在缝”显示出来，再开始生成纹理（纹理生成会占住主线程一两秒）
-requestAnimationFrame(() => setTimeout(start, 30));
+requestAnimationFrame(() => setTimeout(async () => { await loadDetails(typeof SWATCH_SRC !== 'undefined' ? SWATCH_SRC : null); start(); }, 30));
 
 function start() {
   const t0 = performance.now();
@@ -63,7 +63,7 @@ function start() {
     pointers.set(e.pointerId, [e.clientX, e.clientY]);
     if (pointers.size === 1) {
       view.az -= (e.clientX - px) * 0.006;
-      view.pitch = Math.min(1.2, Math.max(0.42, view.pitch + (e.clientY - py) * 0.004));
+      view.pitch = Math.min(1.2, Math.max(0.3, view.pitch + (e.clientY - py) * 0.004));
     } else if (pointers.size === 2) {
       const [a, b] = [...pointers.values()];
       const d = Math.hypot(a[0] - b[0], a[1] - b[1]);
@@ -94,6 +94,7 @@ function start() {
     renderer.info.reset();
     world.updaters.forEach((f) => f(t));
     world.fireflies.uniforms.uScale.value = renderer.domElement.height / (2 * Math.tan((camera.fov * Math.PI) / 360));
+    world.beforeRender(camera);
     post.render(world.scene, camera, t, { dofScale: params.has('nodof') ? 0 : 1 });
 
     // 自适应画质：前两秒太慢就降分辨率
