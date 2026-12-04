@@ -162,3 +162,14 @@ async function loadDetails(srcs) {
   DETAIL = out;
   return out;
 }
+
+// Blender 做的布偶小人：页面里内嵌的 glb，开场前解析好；失败就用程序化小人兜底
+let FIGS = null;
+async function loadFigures() {
+  if (typeof FIGURES_GLB === 'undefined' || !FIGURES_GLB || new URLSearchParams(location.search).has('procfig')) return null;
+  try {
+    const bin = Uint8Array.from(atob(FIGURES_GLB), (c) => c.charCodeAt(0));
+    FIGS = await new Promise((res, rej) => new GLTFLoader().parse(bin.buffer, '', res, rej));
+  } catch (e) { console.warn('布偶小人载入失败，改用程序化小人', e); FIGS = null; }
+  return FIGS;
+}

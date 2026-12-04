@@ -11,7 +11,20 @@ const pairs = m[1].split(',').map((s) => s.trim()).filter(Boolean).map((s) => {
   return `${exported || local}:${local}`;
 });
 three = three.slice(0, m.index) + `\nconst THREE={${pairs.join(',')}};\n`;
-const files = ['swatches.gen.js', 'textures.js', 'fabricmat.js', 'scene.js', 'props.js', 'post.js', 'main.js'].map((f) => `// ==== ${f} ====\n` + fs.readFileSync(path.join(root, 'src', f), 'utf8'));
+// GLTFLoader（three r160 自带的扩展）：把 import 换成从 THREE 里取，再整个包进一个函数里，只把 GLTFLoader 交出来
+let gl = fs.readFileSync(path.join(root, 'vendor/GLTFLoader.js'), 'utf8');
+gl = gl.replace(/import\s*\{([^}]*)\}\s*from\s*'three';/, (_, names) => `const {${names}} = THREE;`)
+  .replace(/import\s*\{\s*toTrianglesDrawMode\s*\}\s*from\s*'[^']*';/, '')
+  .replace(/export\s*\{\s*GLTFLoader\s*\};?/, '');
+const bgu = fs.readFileSync(path.join(root, 'vendor/BufferGeometryUtils.js'), 'utf8');
+const t0 = bgu.indexOf('function toTrianglesDrawMode('), t1 = bgu.indexOf('function computeMorphedAttributes(');
+const gltfChunk = `const GLTFLoader = (() => {\n${gl}\n${bgu.slice(t0, t1)}\nreturn GLTFLoader;\n})();\n`;
+// Blender 做的布偶小人（tools/blender/figures.py 导出的 glb），压成 base64 塞进页面
+const glbPath = path.join(root, 'assets/figures.glb');
+const figChunk = fs.existsSync(glbPath) ? `const FIGURES_GLB = '${fs.readFileSync(glbPath).toString('base64')}';\n` : 'const FIGURES_GLB = null;\n';
+fs.writeFileSync(path.join(root, 'src/gltf.gen.js'), gltfChunk);
+fs.writeFileSync(path.join(root, 'src/figures.gen.js'), figChunk);
+const files = ['swatches.gen.js', 'figures.gen.js', 'gltf.gen.js', 'textures.js', 'fabricmat.js', 'scene.js', 'props.js', 'post.js', 'main.js'].map((f) => `// ==== ${f} ====\n` + fs.readFileSync(path.join(root, 'src', f), 'utf8'));
 const bundle = `${three}\n{\n${files.join('\n')}\n}\n`;
 const html = fs.readFileSync(path.join(root, 'index.template.html'), 'utf8').replace('/*__BUNDLE__*/', () => bundle);
 fs.mkdirSync(path.join(root, 'dist'), { recursive: true });

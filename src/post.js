@@ -80,7 +80,7 @@ function makePost(renderer, { mobile }) {
       c = aces(c);
       // 冷暖分离：暗部偏蓝、亮部偏暖
       float l = dot(c, vec3(0.299, 0.587, 0.114));
-      c = mix(c * vec3(0.92, 0.97, 1.1), c * vec3(1.05, 1.0, 0.92), smoothstep(0.15, 0.7, l));
+      c = mix(c * vec3(0.97, 0.98, 1.04), c * vec3(1.06, 1.0, 0.9), smoothstep(0.12, 0.65, l)); // 第六轮：暗部少推一点蓝
       c = toSRGB(clamp(c, 0.0, 1.0));
       c += (h12(vUv * uRes + fract(uTime) * 91.0) - 0.5) * 0.028;
       gl_FragColor = vec4(c, 1.0);

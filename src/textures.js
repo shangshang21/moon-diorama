@@ -514,4 +514,40 @@ function woolTexture() {
   return { map: toTexture(P.canvas, { aniso: 2 }), normalMap: toTexture(normalCanvas(P, 1.5), { srgb: false, aniso: 2 }) };
 }
 
-const TEX = { swatch, quiltTexture, groundTexture, woodTexture, windowTexture, woolTexture, skyTexture, furTexture, lakeMask, LAKE, GROUND_HALF, PATH_PTS, PATH_HALF, fbm, vnoise, hash2, normalCanvas, toTexture, makeCanvas };
+// 拼缝墙布：一张图反复横竖切成大小不一的布块，每块不同的米色平纹或粗呢，
+// 块和块之间一道压下去的接缝，离缝几个像素再缝一圈虚线针脚；切线都落在图边上，所以能无缝平铺
+function patchworkTexture(size = 512, seed = 9) {
+  const rects = [];
+  const split = (x, y, w, h, d) => {
+    const r = hash2(x + d * 7, y + 3, seed);
+    if (d >= 4 || (w < 140 && h < 140) || (d >= 2 && r < 0.3)) { rects.push([x, y, w, h]); return; }
+    if (w >= h) { const k = Math.round(w * (0.32 + 0.36 * r)); split(x, y, k, h, d + 1); split(x + k, y, w - k, h, d + 1); }
+    else { const k = Math.round(h * (0.32 + 0.36 * r)); split(x, y, w, k, d + 1); split(x, y + k, w, h - k, d + 1); }
+  };
+  split(0, 0, size, size, 0);
+  const pal = [0xe8dcc0, 0xdccdaa, 0xefe5ce, 0xd6c49e, 0xe4d2b0, 0xcfbf9c].map(hex);
+  const thread = hex(0xf4ecd8);
+  const P = paint(size, size, (x, y, o) => {
+    let ri = 0;
+    for (let i = 0; i < rects.length; i++) { const r = rects[i]; if (x >= r[0] && x < r[0] + r[2] && y >= r[1] && y < r[1] + r[3]) { ri = i; break; } }
+    const [rx, ry, rw, rh] = rects[ri];
+    const base = pal[ri % pal.length], dark = mix3(base, [60, 40, 20], 0.45);
+    const tweedy = hash2(ri, 5, seed) > 0.6;
+    const wv = weave(x, y, tweedy ? 3 : 4);
+    let col = mix3(dark, base, 0.45 + 0.55 * wv.h);
+    if (tweedy) { const fl = hash2(x >> 1, y >> 1, seed + ri); if (fl > 0.97) col = mix3(col, [120, 90, 60], 0.5); }
+    col = mix3(col, [0, 0, 0], (vnoise(x * 0.02, y * 0.02, seed + ri) - 0.5) * 0.12);
+    let h = wv.h * 1.2;
+    const ex = Math.min(x - rx, rx + rw - 1 - x), ey = Math.min(y - ry, ry + rh - 1 - y), e = Math.min(ex, ey);
+    // 接缝：边上压下去一道，颜色暗一点；布块中间微微鼓起
+    h += 1.6 * smooth(0, 26, e);
+    if (e < 3) { col = mix3(col, [40, 28, 16], 0.45 * (1 - e / 3)); h -= 1.2; }
+    const along = ex < ey ? y : x;
+    if (Math.abs(e - 9) < 1.6 && (along % 16) < 9) { col = thread; h += 1.8; }
+    o[0] = col[0]; o[1] = col[1]; o[2] = col[2]; o[3] = h;
+  });
+  fuzz(P, (size * size) / 120, [250, 244, 230], 0.08, 6, seed);
+  return { map: toTexture(P.canvas), normalMap: toTexture(normalCanvas(P, 1.4), { srgb: false }) };
+}
+
+const TEX = { patchworkTexture, swatch, quiltTexture, groundTexture, woodTexture, windowTexture, woolTexture, skyTexture, furTexture, lakeMask, LAKE, GROUND_HALF, PATH_PTS, PATH_HALF, fbm, vnoise, hash2, normalCanvas, toTexture, makeCanvas };

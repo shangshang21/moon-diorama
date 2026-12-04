@@ -49,7 +49,7 @@ function resize() {
 }
 
 // 先让“正在缝”显示出来，再开始生成纹理（纹理生成会占住主线程一两秒）
-requestAnimationFrame(() => setTimeout(async () => { await loadDetails(typeof SWATCH_SRC !== 'undefined' ? SWATCH_SRC : null); start(); }, 30));
+requestAnimationFrame(() => setTimeout(async () => { await loadDetails(typeof SWATCH_SRC !== 'undefined' ? SWATCH_SRC : null); await loadFigures(); start(); }, 30));
 
 function start() {
   const t0 = performance.now();

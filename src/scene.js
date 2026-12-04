@@ -164,7 +164,7 @@ function buildScene({ mobile }) {
   // ---- 面料库 ----
   const S = TEX.swatch;
   const F = {
-    wall: S('knit', { color: 0xe4d6b4, dark: 0xa89474, period: 9, seed: 2, size: 256, repeat: 2 }),
+    wall: (() => { const t = TEX.patchworkTexture(mobile ? 384 : 512, 9); t.map.repeat.set(1.4, 1.4); t.normalMap.repeat.set(1.4, 1.4); return t; })(), // 拼缝墙布，不再像石膏
     roof: S('knit', { color: 0x8c5229, dark: 0x4a2611, period: 12, seed: 3, size: 256, repeat: 2 }),
     stone: S('knit', { color: 0x9a948a, dark: 0x57524b, period: 12, seed: 4, size: 256, repeat: 1 }),
     bark: S('knit', { color: 0x6a4a30, dark: 0x2e2015, period: 11, seed: 5, size: 256, repeat: 1 }),
@@ -330,7 +330,7 @@ function buildScene({ mobile }) {
   {
     const house = new THREE.Group();
     const W = 1.7, D = 1.35, H = 1.05, rise = 0.68;
-    const wallMat = fabricMat(F.wall, { sheen: 0.6, sheenColor: 0xfff2d8, detail: 'knit', detailRep: 2.2, detailK: 0.5, detailN: 0.8 });
+    const wallMat = fabricMat(F.wall, { sheen: 0.6, sheenColor: 0xfff2d8, detail: 'cotton', detailRep: 3, detailK: 0.3, detailN: 0.5 });
     const body = new THREE.Mesh(puffyBox(W, H, D, 0.16, 16, 0.075), wallMat);
     body.position.y = H / 2;
     house.add(body);
@@ -686,15 +686,15 @@ function buildScene({ mobile }) {
   const stitchCount = stitches.list.length;
 
   // ---- 灯光 ----
-  scene.add(new THREE.HemisphereLight(0x5568a0, 0x6a4422, 0.85));
-  const moon = new THREE.DirectionalLight(0xb0c0ff, 1.7);
+  scene.add(new THREE.HemisphereLight(0x7a7088, 0x6e4826, 0.9)); // 第六轮：天光少一点蓝
+  const moon = new THREE.DirectionalLight(0xe6dcc8, 1.6); // 第六轮：月光偏暖的月白，奶白毛衣和小狗不再发蓝发灰
   moon.position.set(5.5, 10, -7.5);
   moon.castShadow = true;
   moon.shadow.mapSize.set(mobile ? 1024 : 2048, mobile ? 1024 : 2048);
   const sc = moon.shadow.camera; sc.left = -7.5; sc.right = 7.5; sc.top = 7.5; sc.bottom = -7.5; sc.near = 1; sc.far = 30;
   moon.shadow.bias = -0.0004; moon.shadow.normalBias = 0.02; moon.shadow.radius = 4; moon.shadow.blurSamples = 10;
   scene.add(moon);
-  const fill = new THREE.DirectionalLight(0x6070b0, 0.5);
+  const fill = new THREE.DirectionalLight(0x8a7e9c, 0.5);
   fill.position.set(-4, 3, 8);
   scene.add(fill);
 

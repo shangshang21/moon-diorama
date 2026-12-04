@@ -356,13 +356,85 @@ function buildProps(ctx) {
     shadowAll(g);
     return { g, parts };
   }
-  const boy = person('boy'), girl = person('girl');
+  let boy = person('boy'), girl = person('girl');
+  // ---- Blender 做的布偶小人（tools/blender/figures.py → assets/figures.glb）----
+  // 载入成功就换掉上面的程序化身体；节点名对应部位，轴心在关节处，走路动画照用
+  const GF = (() => {
+    if (!FIGS) return null;
+    const repTex = (tex, ru, rv) => { const t = { map: tex.map.clone(), normalMap: tex.normalMap.clone() }; for (const m of [t.map, t.normalMap]) { m.repeat.set(ru, rv); m.needsUpdate = true; } return t; };
+    const ribG = (color, dark, seed, sheenColor) => fabricMat(repTex(S('rib', { color, dark, period: 6, seed, size: 128, repeat: 1 }), 1, 1), { sheen: 0.6, sheenColor });
+    const M = {
+      sweater: cableMat(creamCable, 1.5, 1.6, 0xfff6e0), sleeve: cableMat(creamCable, 0.5, 0.16, 0xfff6e0),
+      coat: cableMat(pinkCable, 1.5, 1.6, 0xffd0d4), coatSleeve: cableMat(pinkCable, 0.5, 0.16, 0xffd0d4),
+      ribCream: ribG(0xeadcba, 0x8c7a56, 71, 0xfff6e0), ribPink: ribG(0xd8868c, 0x7a3a42, 72, 0xffd0d4),
+      beanie: ribG(0xf0e6d0, 0xa89878, 73, 0xfff6e0), scarf: pm.ribRed,
+      pants: mats.pants, boot: pm.boot,
+      // 脸：细一点的毛呢，几乎看不出织纹（球面 UV 上原来那张会放得很大，像竹篮）
+      skin: fabricMat(repTex(S('tweed', { color: 0xf2cba8, dark: 0xe6bc98, alt: 0xf6d8bc, period: 2, seed: 75, size: 128, repeat: 1, fuzz: 0, normal: 0.15 }), 6, 3), { sheen: 0.8, sheenColor: 0xfff0e4, detail: 'felt', detailRep: 3, detailK: 0.2, detailN: 0.2 }),
+      hair: fabricMat(S('knit', { color: 0x6e4428, dark: 0x2e1a0c, period: 7, seed: 76, size: 128, repeat: 3 }), { sheen: 0.5, sheenColor: 0xffb070, detail: 'knots', detailRep: 1 }),
+      girlHair: fabricMat(S('knit', { color: 0xa86a3c, dark: 0x5a3014, period: 7, seed: 74, size: 128, repeat: 3 }), { sheen: 0.5, sheenColor: 0xffb070, detail: 'knots', detailRep: 1 }),
+      eye: mats.black, nose: mats.black, cheek: mats.cheek, button: mats.beanie, dog: mats.dog, dogBrown: mats.dogBrown,
+    };
+    // 缝线：Blender 打射线量好的折线，照着每隔一小段缝一针
+    function seamStitches(node, thick, spacing) {
+      let lines; try { lines = JSON.parse(node.userData.seams); } catch { return; }
+      const st = new Stitches();
+      for (const ln of lines) {
+        const p = ln.p, P = [], N = [];
+        for (let i = 0; i + 5 < p.length; i += 6) { P.push(V3(p[i], p[i + 1], p[i + 2])); N.push(V3(p[i + 3], p[i + 4], p[i + 5])); }
+        if (ln.c) { P.push(P[0]); N.push(N[0]); }
+        let acc = spacing * 0.5;
+        for (let i = 0; i < P.length - 1; i++) {
+          const a = P[i], b = P[i + 1], seg = a.distanceTo(b);
+          if (seg < 1e-6) continue;
+          const d = b.clone().sub(a).divideScalar(seg);
+          while (acc < seg) { const t = acc / seg; st.add(a.clone().lerp(b, t), d, N[i].clone().lerp(N[i + 1], t), spacing * 0.55); acc += spacing; }
+          acc -= seg;
+        }
+      }
+      if (st.list.length) node.add(st.build(threadMat, thick));
+    }
+    function take(kind, thick, spacing) {
+      const g = FIGS.scene.getObjectByName(kind);
+      if (!g) return null;
+      g.parent && g.parent.remove(g);
+      g.position.set(0, 0, 0);
+      const seamNodes = [];
+      g.traverse((o) => {
+        if (o.isMesh) { o.material = M[o.material.name] || o.material; }
+        if (o.userData && o.userData.seams) seamNodes.push(o);
+      });
+      for (const o of seamNodes) seamStitches(o, thick, spacing);
+      shadowAll(g);
+      return g;
+    }
+    function rig(kind) {
+      const g = take(kind, 0.45, 0.026);
+      if (!g) return null;
+      const parts = {};
+      for (const c of g.children) {
+        const n = c.name.slice(kind.length + 1);
+        if (n === 'body') parts.body = c;
+        else if (n === 'head') parts.head = c;
+        else if (n.startsWith('arm')) parts[c.position.x < 0 ? 'armL' : 'armR'] = c;
+        else if (n.startsWith('leg')) parts[c.position.x < 0 ? 'legL' : 'legR'] = c;
+      }
+      parts.scarf = g.getObjectByName(kind + '_scarfTail') || null;
+      parts.scarfBase = 0.04;
+      for (const k of ['armL', 'armR']) parts[k] && parts[k].traverse((o) => { if (o.name.includes('_hand')) parts[k === 'armL' ? 'handL' : 'handR'] = o; });
+      return parts.body && parts.head && parts.armL && parts.armR && parts.legL && parts.legR ? { g, parts } : null;
+    }
+    const b = rig('boy'), gi = rig('girl'), d = take('dog', 0.4, 0.02);
+    return b && gi ? { boy: b, girl: gi, dog: d } : null;
+  })();
+  if (GF) { boy.g = GF.boy.g; boy.parts = GF.boy.parts; girl.g = GF.girl.g; girl.parts = GF.girl.parts; }
   // 牵手：里侧的手臂往中间斜
   // 两人背对镜头往前走时，男孩在左、女孩在右：男孩在本地 +x，女孩在 -x
   boy.parts.armL.rotation.z = -0.5; girl.parts.armR.rotation.z = 0.5;
   // 女孩外侧（本地 -x）的手提灯笼
   const lamp = new THREE.Group();
   lamp.position.set(0, -0.2, 0.02);
+  if (girl.parts.handL) lamp.position.copy(girl.parts.handL.position).add(V3(0, -0.01, 0.0));
   girl.parts.armL.add(lamp);
   girl.parts.armL.rotation.z = -0.3; girl.parts.armL.rotation.x = -0.45;
   {
@@ -382,7 +454,8 @@ function buildProps(ctx) {
   const pairBlob = blob(0.9, 0.55), dogBlob = blob(0.42, 0.55);
   root.add(pairBlob, dogBlob);
   const pair = new THREE.Group();
-  boy.g.position.x = 0.15; girl.g.position.x = -0.15;
+  const SPREAD = GF ? 0.22 : 0.15; // 布偶小人身子宽，两人站开一点
+  boy.g.position.x = SPREAD; girl.g.position.x = -SPREAD;
   pair.add(boy.g, girl.g);
   pair.scale.setScalar(1.8);
   root.add(pair);
@@ -438,6 +511,17 @@ function buildProps(ctx) {
     tail.add(mesh(ball(0.027, 1, 1.3, 1), mats.dogBrown, 0, 0.15, -0.015));
     shadowAll(dog);
   }
+  // 换成 Blender 的布偶小狗：同样的节点（头、两只耳朵、四条腿、尾巴）
+  if (GF && GF.dog) {
+    while (dog.children.length) dog.remove(dog.children[0]);
+    for (const c of [...GF.dog.children]) dog.add(c);
+    for (const c of dog.children) {
+      const n = c.name.slice(4);
+      if (n === 'head') { dparts.head = c; for (const e of c.children) if (e.name.includes('ear')) dparts['ear' + (e.position.x > 0 ? 1 : -1)] = e; }
+      else if (n === 'tail') dparts.tail = c;
+      else if (n.startsWith('leg')) dparts['leg' + (c.position.x > 0 ? 1 : -1) + (c.position.z > 0 ? 1 : -1)] = c;
+    }
+  }
   dog.scale.setScalar(1.75);
   root.add(dog);
 
@@ -483,7 +567,7 @@ function buildProps(ctx) {
       who.parts.head.rotation.z = -sway * 0.7 + Math.sin(phase * 0.5 + off) * 0.03;
       who.parts.head.rotation.x = mv * (bob - 0.5) * 0.06;
     }
-    boy.parts.scarf.rotation.x = 0.25 + Math.sin(phase * 2 + 0.6) * 0.06 * mv + Math.sin(t * 1.1) * 0.03;
+    if (boy.parts.scarf) boy.parts.scarf.rotation.x = (boy.parts.scarfBase ?? 0.25) + Math.sin(phase * 2 + 0.6) * 0.06 * mv + Math.sin(t * 1.1) * 0.03;
     boy.parts.armR.rotation.x = -Math.sin(phase) * sw * 0.6;
     lamp.userData.l.rotation.z = Math.sin(t * 1.7) * 0.25; lamp.userData.l.rotation.x = Math.sin(t * 1.3 + 1) * 0.15;
     girlLight.intensity = 1.8 * (1 + 0.06 * Math.sin(t * 9.1) + 0.04 * Math.sin(t * 14.3));
