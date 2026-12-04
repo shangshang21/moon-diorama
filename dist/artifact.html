@@ -24,7 +24,7 @@
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.min.js';
 {
 // ==== assets.gen.js ====
-const ASSET_LIST = [{"name":"figures.glb","size":451496,"url":"assets/figures.glb.txt","b64text":1},{"name":"house.glb","size":1232220,"url":"assets/house.glb.txt","b64text":1},{"name":"house-ao.webp","size":335280,"url":"assets/house-ao.webp"},{"name":"house-light.webp","size":17138,"url":"assets/house-light.webp"},{"name":"trees.glb","size":638296,"url":"assets/trees.glb.txt","b64text":1},{"name":"trees-ao.webp","size":117868,"url":"assets/trees-ao.webp"},{"name":"props.glb","size":527916,"url":"assets/props.glb.txt","b64text":1},{"name":"props-ao.webp","size":132918,"url":"assets/props-ao.webp"},{"name":"props-light.webp","size":4736,"url":"assets/props-light.webp"},{"name":"swatches.json","size":745030,"url":"assets/swatches.json"}];
+const ASSET_LIST = [{"name":"figures.glb","size":597596,"url":"assets/figures.glb.txt","b64text":1},{"name":"house.glb","size":1067116,"url":"assets/house.glb.txt","b64text":1},{"name":"house-ao.webp","size":275868,"url":"assets/house-ao.webp"},{"name":"house-light.webp","size":18978,"url":"assets/house-light.webp"},{"name":"trees.glb","size":638296,"url":"assets/trees.glb.txt","b64text":1},{"name":"trees-ao.webp","size":117868,"url":"assets/trees-ao.webp"},{"name":"props.glb","size":527916,"url":"assets/props.glb.txt","b64text":1},{"name":"props-ao.webp","size":132918,"url":"assets/props-ao.webp"},{"name":"props-light.webp","size":4736,"url":"assets/props-light.webp"},{"name":"strands-c.webp","size":74538,"url":"assets/strands-c.webp"},{"name":"strands-n.webp","size":73822,"url":"assets/strands-n.webp"},{"name":"strands-m.webp","size":137374,"url":"assets/strands-m.webp"},{"name":"swatches.json","size":745030,"url":"assets/swatches.json"}];
 
 // ==== gltf.gen.js ====
 // This file is part of meshoptimizer library and is distributed under the terms of MIT License.
@@ -5208,11 +5208,21 @@ function swatch(kind, opt) {
 }
 
 // ---- 拼布地面：一整张，覆盖世界坐标 x,z ∈ [-HALF, HALF] ----
-const GROUND_HALF = 6.4;
-// 小路：从前沿弯到小屋门口（世界坐标）
-const PATH_PTS = [[0.35, 5.0], [0.15, 3.8], [-0.5, 2.75], [-0.2, 1.65], [-0.85, 0.75], [-1.55, 0.2], [-1.8, -0.2]];
+const GROUND_HALF = 6.7;
+// 第九轮：布块的形状从椭圆改成圆角矩形（超椭圆，指数 3），照概念图：后面左边能放下房子和树
+// 中心往后挪一点（cz），按概念图同角度机位反推：前沿到 z≈4.6，左后角要放得下房子和一棵树
+const ISLAND = { a: 6.2, b: 4.9, n: 3, cz: -0.3 };
+function islandR(x, z) { return Math.pow(Math.pow(Math.abs(x / ISLAND.a), ISLAND.n) + Math.pow(Math.abs((z - ISLAND.cz) / ISLAND.b), ISLAND.n), 1 / ISLAND.n); }
+// 方向 phi、相对半径 rr 处的点（rr=1 在边上）
+function islandEdge(phi, rr = 1) {
+  const c = Math.cos(phi), s = Math.sin(phi);
+  const k = 1 / Math.pow(Math.pow(Math.abs(c), ISLAND.n) + Math.pow(Math.abs(s), ISLAND.n), 1 / ISLAND.n);
+  return [ISLAND.a * rr * c * k, ISLAND.b * rr * s * k + ISLAND.cz];
+}
+// 小路：从前沿弯到小屋门口（世界坐标）。第九轮照概念图重摆：从前沿偏左上来，弯一下到右转向门口
+const PATH_PTS = [[-1.9, 5.1], [-1.85, 3.9], [-1.3, 2.6], [-0.85, 1.4], [-0.95, 0.3], [-1.3, -0.9], [-1.6, -1.8]];
 // 湖：右后方一大片，岸线带一点起伏。返回 0（陆地）到 1（水下）
-const LAKE = { cx: 3.7, cz: -1.7, rx: 3.5, rz: 2.7 };
+const LAKE = { cx: 3.9, cz: -2.6, rx: 4.1, rz: 3.6 };
 function lakeMask(x, z) {
   const dx = (x - LAKE.cx) / LAKE.rx, dz = (z - LAKE.cz) / LAKE.rz;
   const a = Math.atan2(dz, dx);
@@ -5248,13 +5258,14 @@ function groundTexture(size) {
   };
 
   // 拼布块：把一大块布反复横竖切开，得到大小不一的长方形（像真拼布被子），整体再转一个小角度
-  const greens = [hex(0x4f6c28), hex(0x648232), hex(0x3a5524), hex(0x7f9236), hex(0x47652c), hex(0x6d8a3a)];
+  // 第九轮：照概念图往橄榄绿、苔绿靠（少一点蓝、暖一点）
+  const greens = [hex(0x56692a), hex(0x6c8034), hex(0x43562a), hex(0x87913e), hex(0x4f652c), hex(0x76883c)];
   const cream = hex(0xe4dcbc), thread = hex(0xf1e8d0), tan = hex(0x9c8156), tanDark = hex(0x5a4228);
   const ROT = 0.21, cr = Math.cos(ROT), sr = Math.sin(ROT), C0 = size / 2;
   const rects = [];
   (function split(x0, y0, x1, y1, depth, seed) {
     const w = x1 - x0, h = y1 - y0, big = Math.max(w, h) / ppu;
-    const stop = big < 1.05 || (big < 2.3 && hash2(seed, depth, 61) < 0.5);
+    const stop = big < 0.8 || (big < 1.6 && hash2(seed, depth, 61) < 0.5); // 第九轮：布块切小一点，像概念图里密密的小块
     if (stop) { rects.push([x0, y0, x1, y1]); return rects.length - 1; }
     const t = 0.34 + hash2(seed, depth, 62) * 0.32;
     if (w > h) { const m = x0 + w * t; split(x0, y0, m, y1, depth + 1, seed * 2 + 1); split(m, y0, x1, y1, depth + 1, seed * 2 + 2); }
@@ -5377,7 +5388,7 @@ function groundTexture(size) {
     }
     // 布块的侧面（肩往外）：一圈绿白格子布，和地面之间压一道缝
     {
-      const rr = Math.hypot(wx / 6.4, wz / 4.6);
+      const rr = islandR(wx, wz);
       if (rr > 0.925) {
         const t = smooth(0.925, 0.945, rr);
         const c = 12, bx = Math.floor(x / c) & 1, by = Math.floor(y / c) & 1;
@@ -5539,7 +5550,7 @@ function patchworkTexture(size = 512, seed = 9) {
   return { map: toTexture(P.canvas), normalMap: toTexture(normalCanvas(P, 1.4), { srgb: false }) };
 }
 
-const TEX = { patchworkTexture, swatch, quiltTexture, groundTexture, woodTexture, windowTexture, woolTexture, skyTexture, furTexture, lakeMask, LAKE, GROUND_HALF, PATH_PTS, PATH_HALF, fbm, vnoise, hash2, normalCanvas, toTexture, makeCanvas };
+const TEX = { islandR, islandEdge, ISLAND, patchworkTexture, swatch, quiltTexture, groundTexture, woodTexture, windowTexture, woolTexture, skyTexture, furTexture, lakeMask, LAKE, GROUND_HALF, PATH_PTS, PATH_HALF, fbm, vnoise, hash2, normalCanvas, toTexture, makeCanvas };
 
 // ==== fabricmat.js ====
 // ---------------------------------------------------------------
@@ -5575,7 +5586,8 @@ function addDetail(mat, kind, repeat = 8, k = 0.55, kn = 0.6) {
 // 壳层绒毛：返回一个 InstancedMesh，实例号就是第几层
 let FUR_TEX = null;
 const FUR_MESHES = []; // 省电模式按档位改每个绒毛网格画几层
-function furShells(geometry, baseMat, { layers = 6, length = 0.03, repeat = 60, droop = 0.35, tint = 1 } = {}) {
+function furShells(geometry, baseMat, { layers = 6, length = 0.03, repeat = 60, droop = 0.35, tint = 1, mask = null, shift = null } = {}) {
+  // mask：自定义遮罩（比如一根根的纤维）；shift：每往外一层，贴图坐标挪一点，纤维就顺着一个方向躺下去
   if (!FUR_TEX) FUR_TEX = TEX.furTexture(256);
   const m = new THREE.MeshStandardMaterial({ color: baseMat.color.clone().multiplyScalar(tint), map: baseMat.map, roughness: 1, metalness: 0 });
   // 烘焙过的物件：绒毛也贴同样的光照图，不然绒毛比底下的布暗一截
@@ -5584,7 +5596,8 @@ function furShells(geometry, baseMat, { layers = 6, length = 0.03, repeat = 60, 
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uFurLen = { value: length };
     sh.uniforms.uLayers = { value: layers };
-    sh.uniforms.uFur = { value: FUR_TEX };
+    sh.uniforms.uFur = { value: mask || FUR_TEX };
+    sh.uniforms.uFurShift = { value: shift || new THREE.Vector2(0, 0) };
     sh.uniforms.uFurRep = { value: repeat };
     sh.vertexShader = 'uniform float uFurLen; uniform float uLayers; varying float vShell;\n' + sh.vertexShader
       .replace('#include <begin_vertex>', `#include <begin_vertex>
@@ -5592,13 +5605,13 @@ function furShells(geometry, baseMat, { layers = 6, length = 0.03, repeat = 60, 
         transformed += normalize(objectNormal) * uFurLen * shellK;
         transformed.y -= uFurLen * ${droop.toFixed(2)} * shellK * shellK;
         vShell = shellK;`);
-    sh.fragmentShader = 'uniform sampler2D uFur; uniform float uFurRep; varying float vShell;\n' + sh.fragmentShader
+    sh.fragmentShader = 'uniform sampler2D uFur; uniform float uFurRep; uniform vec2 uFurShift; varying float vShell;\n' + sh.fragmentShader
       .replace('#include <map_fragment>', `#include <map_fragment>
-        float fn = textureLod(uFur, vMapUv * uFurRep, 0.0).r;
+        float fn = ${mask ? 'texture(uFur, (vMapUv + uFurShift * vShell) * uFurRep).r' : 'textureLod(uFur, vMapUv * uFurRep, 0.0).r'};
         if (fn < vShell * 0.92 + 0.06) discard;
         diffuseColor.rgb *= mix(0.72, 1.22, vShell);`);
   };
-  m.customProgramCacheKey = () => 'fur' + layers + droop;
+  m.customProgramCacheKey = () => 'fur' + layers + droop + (mask ? 'm' : '');
   const mesh = new THREE.InstancedMesh(geometry, m, layers);
   const I = new THREE.Matrix4();
   for (let i = 0; i < layers; i++) mesh.setMatrixAt(i, I);
@@ -5674,24 +5687,26 @@ function knitShells(mesh, { layers = 4, length = 0.012, fuzz = 0.35, keep = 0.12
 // 湖面材质：缎面起伏 + 一条竖向的月光带（带里是几道银线绣）
 function satinLakeMat(tex) {
   const m = new THREE.MeshPhysicalMaterial({
-    color: 0x16224a, map: tex.map, normalMap: tex.normalMap, roughness: 0.45, metalness: 0,
-    sheen: 0.6, sheenColor: new THREE.Color(0x4a64b0), sheenRoughness: 0.28,
-    specularIntensity: 0.1,
+    // 第九轮：照概念图，湖是一大块深藏青缎子，褶子大、褶尖上有亮光
+    color: 0x1c2c62, map: tex.map, normalMap: tex.normalMap, roughness: 0.32, metalness: 0,
+    sheen: 0.8, sheenColor: new THREE.Color(0x6a84d0), sheenRoughness: 0.3,
+    specularIntensity: 0.55, specularColor: new THREE.Color(0xa8b8ff),
   });
   m.normalScale.set(0.5, 0.5);
   const U = {
     uTime: { value: 0 }, uMoonW: { value: new THREE.Vector3() }, uCamW: { value: new THREE.Vector3() },
-    uMoonCol: { value: new THREE.Color(1.0, 0.9, 0.68) },
+    uMoonCol: { value: new THREE.Color(1.0, 0.74, 0.4) },
   };
   m.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, U);
     const rip = `uniform float uTime; varying vec3 vWPos;
       float rip(vec2 p){ float t = uTime;
-        return 0.03 * sin(p.x * 1.3 + p.y * 0.5 + t * 0.45) + 0.018 * sin(-p.x * 0.6 + p.y * 2.1 - t * 0.35)
-             + 0.008 * sin(p.x * 3.7 + p.y * 1.1 + t * 0.7); }\n`;
+        // 缎子的大褶：两道长波交叉，再加细一点的皱
+        return 0.065 * sin(p.x * 0.9 + p.y * 0.35 + t * 0.3) + 0.04 * sin(-p.x * 0.45 + p.y * 1.5 - t * 0.25)
+             + 0.015 * sin(p.x * 2.9 + p.y * 1.1 + t * 0.5) + 0.007 * sin(p.x * 5.3 - p.y * 3.1 + t * 0.8); }\n`;
     sh.vertexShader = rip + sh.vertexShader
       .replace('#include <beginnormal_vertex>', `float e = 0.03; float h0 = rip(position.xz) * clamp(position.y / 0.15, 0.0, 1.0);
-        vec3 objectNormal = normalize(vec3(-(rip(position.xz + vec2(e, 0.0)) - rip(position.xz)) / e * 0.8, 1.0, -(rip(position.xz + vec2(0.0, e)) - rip(position.xz)) / e * 0.8));`)
+        vec3 objectNormal = normalize(vec3(-(rip(position.xz + vec2(e, 0.0)) - rip(position.xz)) / e * 1.4, 1.0, -(rip(position.xz + vec2(0.0, e)) - rip(position.xz)) / e * 1.4));`)
       .replace('#include <begin_vertex>', '#include <begin_vertex>\n transformed.y += h0;')
       .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\n vWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
     sh.fragmentShader = `uniform vec3 uMoonW; uniform vec3 uCamW; uniform vec3 uMoonCol; uniform float uTime; varying vec3 vWPos;
@@ -5712,16 +5727,19 @@ function satinLakeMat(tex) {
           float rw = w * (0.35 + 0.95 * h11(row + 11.0));
           float rs = (h11(row + 5.0) - 0.5) * w * 0.6;
           float inRow = 1.0 - smoothstep(rw * 0.45, rw, abs(side - rs));
-          float line = smoothstep(0.14, 0.0, abs(fract(t) - 0.5) - 0.035);
-          float dash = step(0.28, fract((side - rs) * 1.7 + h11(row + 3.0)));
+          float line = smoothstep(0.22, 0.0, abs(fract(t) - 0.5) - 0.05);
+          float dash = 0.55 + 0.45 * step(0.2, fract((side - rs) * 0.9 + h11(row + 3.0))); // 第九轮：不再是一段段银线，而是一道道暖色的碎光
           float bright = pow(k, 1.4) * (1.0 - smoothstep(0.93, 1.0, k)) * smoothstep(0.1, 0.4, k);
           float shimmer = 0.8 + 0.2 * sin(uTime * 1.3 + row * 1.7);
           float thread = line * dash * inRow * bright * shimmer;
           float glow = exp(-pow((side - rs * 0.5) / (w * 0.6), 2.0)) * bright * (0.4 + 0.6 * h11(row + 9.0));
-          totalEmissiveRadiance += uMoonCol * (glow * 0.1 + thread * 1.8);
+          totalEmissiveRadiance += uMoonCol * (glow * 0.3 + thread * 0.3);
+          // 缎子褶尖上的冷色亮光（概念图里整片湖都是一道道发亮的褶子）：法线比平面更朝后上方翘的地方亮
+          float crest = smoothstep(0.986, 0.999, dot(normal, normalize(vec3(0.0, 0.97, 0.24))));
+          totalEmissiveRadiance += vec3(0.32, 0.42, 0.78) * crest * 0.35;
         }`);
   };
-  m.customProgramCacheKey = () => 'satin-lake-3';
+  m.customProgramCacheKey = () => 'satin-lake-4';
   m.userData.U = U;
   return m;
 }
@@ -5823,6 +5841,14 @@ async function bakedTexture(name, srgb) {
     return t;
   } catch (e) { console.warn(name + ' 解码失败', e); return null; }
 }
+// 平铺用的贴图（第一套 UV，可重复）：离线画好的毛线纤维
+async function tileTexture(name, srgb, aniso = 8) {
+  const t = await bakedTexture(name, srgb);
+  if (!t) return null;
+  t.channel = 0; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = aniso; t.needsUpdate = true;
+  return t;
+}
+let STRANDS = null; // { map, normalMap, mask }：茅草屋顶和头发的纤维
 // 把烘焙好的环境光遮蔽和暖光贴到材质上；月光仍是实时的，遮蔽也压一点到月光上（缝隙里不会被月光照亮）
 function bakedMat(m, B, { lmK = 2.4, aoK = 1, aoDirect = 0.55 } = {}) {
   if (!B) return m;
@@ -5863,6 +5889,8 @@ async function loadFigures() {
   FIGS = await parseGLB('figures.glb');
   HOUSE = await parseGLB('house.glb');
   if (HOUSE) HOUSE.bake = { ao: await bakedTexture('house-ao.webp', false), light: await bakedTexture('house-light.webp', true) };
+  { const [map, normalMap, mask] = await Promise.all([tileTexture('strands-c.webp', true), tileTexture('strands-n.webp', false), tileTexture('strands-m.webp', false, 4)]);
+    if (map && normalMap && mask) STRANDS = { map, normalMap, mask }; }
   TREES = await parseGLB('trees.glb');
   if (TREES) TREES.bake = { ao: await bakedTexture('trees-ao.webp', false) };
   PROPS = await parseGLB('props.glb');
@@ -5876,17 +5904,18 @@ async function loadFigures() {
 //       星星穹顶、布月亮、毛毡小山、萤火虫
 // 世界尺度：底座是一块约 12.8×9.2 的椭圆拼布
 // ---------------------------------------------------------------
-const GA = 6.4, GB = 4.6, GT = 0.32; // 椭圆半轴、厚度
+const GA = ISLAND.a, GB = ISLAND.b, GT = 0.32; // 布块半宽、半深（第九轮起是圆角矩形）、厚度
 const LAKE_Y = GT * 0.62; // 湖面高度
 let GROUND_LIFT = null; // 地面纹理里的绗缝鼓包高度
 
 // 地面起伏（物件落地用；不含绗缝鼓包）
 function groundY(x, z) {
-  const r = Math.hypot(x / GA, z / GB);
+  const r = islandR(x, z);
   const edge = r < 0.93 ? 1 : Math.sqrt(Math.max(0, 1 - ((r - 0.93) / 0.07) ** 2));
   const hill = (cx, cz, rx, rz, hh) => hh * Math.exp(-(((x - cx) / rx) ** 2 + ((z - cz) / rz) ** 2));
   let y = GT;
-  y += hill(-2.4, -1.5, 2.4, 1.7, 0.42) + hill(-4.2, 0.9, 1.4, 1.3, 0.3) + hill(-0.4, -3.0, 1.6, 0.9, 0.3) + hill(3.4, 2.4, 1.5, 1.0, 0.24) + hill(-2.0, 3.0, 1.3, 0.9, 0.2) + hill(1.4, 1.2, 1.0, 0.8, 0.12);
+  // 第九轮照概念图重摆后的几处缓坡：房子坐在一个小土包上，菜园、中间那棵树、右前方的树下各一处
+  y += hill(-3.45, -3.0, 2.6, 2.0, 0.42) + hill(-4.5, -0.4, 1.5, 1.3, 0.22) + hill(-0.26, -3.3, 1.6, 0.9, 0.3) + hill(4.55, 2.6, 1.5, 1.0, 0.24) + hill(-3.6, 3.0, 1.3, 0.9, 0.2) + hill(1.4, 1.6, 1.0, 0.8, 0.12);
   y += 0.04 * Math.sin(x * 1.3 + 0.5) * Math.sin(z * 1.1);
   // 湖岸往下沉到湖底
   const lm = TEX.lakeMask(x, z);
@@ -5895,7 +5924,7 @@ function groundY(x, z) {
 }
 // 网格用的高度：再加上绗缝鼓包
 function groundSurfaceY(x, z) {
-  const r = Math.hypot(x / GA, z / GB);
+  const r = islandR(x, z);
   const inner = r < 0.9 ? 1 : Math.max(0, 1 - (r - 0.9) / 0.06);
   return groundY(x, z) + (GROUND_LIFT ? GROUND_LIFT(x, z) * 0.075 * inner : 0);
 }
@@ -6004,6 +6033,9 @@ class Stitches {
   }
 }
 
+// 对机位用的地标（世界坐标），和概念图里同一个东西的像素位置配对，拟合出同角度的机位
+const LANDMARKS = {};
+const TIMING = {}; let tMark = 0; const lap = (k) => { const n = performance.now(); if (tMark) TIMING[k] = Math.round(n - tMark); tMark = n; };
 function buildScene({ mobile }) {
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x070a18);
@@ -6038,6 +6070,7 @@ function buildScene({ mobile }) {
     local = [];
   }
 
+  lap('start');
   // ---- 面料库 ----
   const S = TEX.swatch;
   const F = {
@@ -6062,6 +6095,7 @@ function buildScene({ mobile }) {
   };
   const threadMat = new THREE.MeshPhysicalMaterial({ color: 0xf2e8cf, roughness: 0.7, sheen: 1, sheenColor: new THREE.Color(0xffffff), sheenRoughness: 0.4 });
 
+  lap('fabrics');
   // ---- 木桌 ----
   let tableMat;
   if (WOOD) {
@@ -6070,11 +6104,12 @@ function buildScene({ mobile }) {
     for (let i = 0; i < Hh.length; i++) Hh[i] = (d[i * 4] * 0.3 + d[i * 4 + 1] * 0.59 + d[i * 4 + 2] * 0.11) / 255 * 3;
     const map = TEX.toTexture(WOOD, { repeat: 4, aniso: 16 });
     const nmap = TEX.toTexture(TEX.normalCanvas({ w: WOOD.width, h: WOOD.height, H: Hh }, 1.2), { srgb: false, repeat: 4, aniso: 16 });
-    tableMat = new THREE.MeshPhysicalMaterial({ map, normalMap: nmap, roughness: 0.42, clearcoat: 0.3, clearcoatRoughness: 0.5, color: 0xd8c8b8 });
+    tableMat = new THREE.MeshPhysicalMaterial({ map, normalMap: nmap, roughness: 0.42, clearcoat: 0.3, clearcoatRoughness: 0.5, color: 0x9c7c64 }); // 第九轮：桌面压暗、偏暖，像概念图四角的深色胡桃木
   } else {
     const wood = TEX.woodTexture(512);
     tableMat = new THREE.MeshStandardMaterial({ map: wood.map, normalMap: wood.normalMap, roughness: 0.5 });
   }
+  // 第九轮：远处那圈深色桌子边是穹顶太大露出来的；穹顶收到小山后面以后，后面的桌面被穹顶挡住，前面照旧看得到木桌
   const table = new THREE.Mesh(new THREE.CircleGeometry(26, 64), tableMat);
   table.rotation.x = -Math.PI / 2; table.receiveShadow = true;
   root.add(table);
@@ -6093,7 +6128,7 @@ function buildScene({ mobile }) {
       if (a === 0 && b === 0) { r = 0; phi = 0; }
       else if (Math.abs(a) > Math.abs(b)) { r = a; phi = (Math.PI / 4) * (b / a); }
       else { r = b; phi = Math.PI / 2 - (Math.PI / 4) * (a / b); }
-      const x = GA * r * Math.cos(phi), z = GB * r * Math.sin(phi);
+      const [x, z] = islandEdge(phi, r);
       pos.push(x, groundSurfaceY(x, z), z);
       uv.push(x / H2 + 0.5, 0.5 - z / H2);
     }
@@ -6115,7 +6150,7 @@ function buildScene({ mobile }) {
     furOn(ground, { length: 0.022, repeat: 4.2, droop: 0.2, layers: mobile ? 3 : 4 });
 
     // 包边：格子布滚边，只包陆地那一段；湖那一侧不包，缎面水直接铺出去
-    const edgeLake = (a) => TEX.lakeMask(GA * 0.99 * Math.cos(a), GB * 0.99 * Math.sin(a));
+    const edgeLake = (a) => TEX.lakeMask(...islandEdge(a, 0.99));
     // 找到湖那一段的起止角度，从湖的一头绕陆地走到另一头
     let aStart = 0;
     for (let j = 0; j < 720; j++) { const a = (j / 720) * Math.PI * 2; if (edgeLake(a) > 0.25 && edgeLake(a + 0.01) <= 0.25) { aStart = a + 0.01; break; } }
@@ -6123,7 +6158,7 @@ function buildScene({ mobile }) {
     for (let j = 1; j < 720; j++) { const a = aStart + (j / 720) * Math.PI * 2; if (edgeLake(a) > 0.25) { aEnd = a; break; } }
     // 布块边缘：侧面是一圈格子布（画在地面纹理里），底下一根细包边绳贴着桌面，
     // 肩上两道针脚（一道包边缝线、一道绗缝线）。不再用粗管子，免得像盘子边
-    const ring = (rr, yFn, n = 260) => { const out = []; for (let j = 0; j <= n; j++) { const a = aStart + (aEnd - aStart) * (j / n); const x = GA * rr * Math.cos(a), z = GB * rr * Math.sin(a); out.push(new THREE.Vector3(x, yFn(x, z), z)); } return out; };
+    const ring = (rr, yFn, n = 260) => { const out = []; for (let j = 0; j <= n; j++) { const a = aStart + (aEnd - aStart) * (j / n); const [x, z] = islandEdge(a, rr); out.push(new THREE.Vector3(x, yFn(x, z), z)); } return out; };
     const cord = ring(1.0, () => 0.045, 200);
     const tube = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(cord), 400, 0.05, 8, false);
     const uvs = tube.attributes.uv; for (let i = 0; i < uvs.count; i++) uvs.setXY(i, uvs.getX(i) * 120, uvs.getY(i) * 1.0);
@@ -6133,7 +6168,7 @@ function buildScene({ mobile }) {
     cordMesh.receiveShadow = true;
     root.add(cordMesh);
     const onSurf = (rr) => ring(rr, (x, z) => groundSurfaceY(x, z) + 0.01);
-    const outN = (p) => new THREE.Vector3(p.x / (GA * GA), 0, p.z / (GB * GB)).normalize().multiplyScalar(0.6).add(new THREE.Vector3(0, 0.8, 0)).normalize();
+    const outN = (p) => new THREE.Vector3(Math.sign(p.x) * Math.pow(Math.abs(p.x / GA), ISLAND.n - 1) / GA, 0, Math.sign(p.z - ISLAND.cz) * Math.pow(Math.abs((p.z - ISLAND.cz) / GB), ISLAND.n - 1) / GB).normalize().multiplyScalar(0.6).add(new THREE.Vector3(0, 0.8, 0)).normalize();
     stitches.along(onSurf(0.958), outN, 0.13, 0.085, 0.006, false);
     stitches.along(onSurf(0.915), () => UP, 0.11, 0.06, 0.006, false);
   }
@@ -6147,7 +6182,7 @@ function buildScene({ mobile }) {
     const x0 = cx - rx * 1.15, x1 = GA * 1.5, z0 = -GB * 1.55, z1 = cz + rz * 1.15;
     for (let j = 0; j <= NZ; j++) for (let i = 0; i <= NX; i++) {
       const x = x0 + (x1 - x0) * (i / NX), z = z0 + (z1 - z0) * (j / NZ);
-      const r = Math.hypot(x / GA, z / GB);
+      const r = islandR(x, z);
       let y = LAKE_Y, k;
       if (r <= 0.975) k = TEX.lakeMask(x, z) > 0.05;
       else {
@@ -6180,7 +6215,7 @@ function buildScene({ mobile }) {
       let lo = 0.4, hi = 1.5;
       for (let it = 0; it < 22; it++) { const m = (lo + hi) / 2; TEX.lakeMask(cx + Math.cos(th) * m * rx, cz + Math.sin(th) * m * rz) > 0.62 ? (lo = m) : (hi = m); }
       const x = cx + Math.cos(th) * lo * rx, z = cz + Math.sin(th) * lo * rz;
-      shore.push(Math.hypot(x / GA, z / GB) < 0.955 ? new THREE.Vector3(x, LAKE_Y + 0.03, z) : null);
+      shore.push(islandR(x, z) < 0.955 ? new THREE.Vector3(x, LAKE_Y + 0.03, z) : null);
     }
     // 取最长的一段连续的点（绕一圈要接上）
     let best = [], cur = [];
@@ -6202,6 +6237,7 @@ function buildScene({ mobile }) {
   const place = (obj, x, z, rotY = 0, sink = 0.02) => { obj.position.set(x, groundY(x, z) - sink, z); obj.rotation.y = rotY; root.add(obj); return obj; };
   const shadowAll = (o) => o.traverse((m) => { if (m.isMesh && !m.isInstancedMesh) { m.castShadow = true; m.receiveShadow = true; } });
 
+  lap('ground+lake');
   // ---- 布房子：塞了棉花的软盒子，边角圆、面鼓、接缝往里收 ----
   const warmLights = [];
   {
@@ -6213,11 +6249,15 @@ function buildScene({ mobile }) {
       // 网页里按材质名换成布料材质，再贴上烘焙的环境光遮蔽和窗户暖光；月光、阴影、绒毛、针脚照旧实时
       const B = HOUSE.bake;
       const knit = (o, f) => fabricMat(S('knit', o), f);
+      // 茅草纤维：离线画好的贴图（tools/strands.py）；没下到就退回针织小样
+      const THATCH = STRANDS ? { map: STRANDS.map.clone(), normalMap: STRANDS.normalMap.clone(), mask: STRANDS.mask } : { ...S('knit', { color: 0x7e4a2a, dark: 0x301a0a, period: 6, seed: 81, size: 128, repeat: 1 }), mask: null };
+      for (const t of [THATCH.map, THATCH.normalMap]) { t.repeat.set(2.2, 2.2); t.needsUpdate = true; }
       const HM = {
         felt: knit({ color: 0xf3ede2, dark: 0xb8a88e, period: 7, seed: 91, size: 256, repeat: 1 }, { sheen: 0.6, sheenColor: 0xfff2d8, detail: 'felt', detailRep: 1.4, detailK: 0.4, detailN: 0.8 }),
         core: fabricMat(S('linen', { color: 0xa8977a, dark: 0x5e503c, period: 5, seed: 92, size: 128, repeat: 1 }), { sheen: 0.3 }),
-        thatch: knit({ color: 0x9a6034, dark: 0x3e2210, period: 6, seed: 81, size: 128, repeat: 1 }, { sheen: 0.7, sheenColor: 0xffc080, detail: 'knots', detailRep: 0.7 }),
-        thatch2: knit({ color: 0x86502c, dark: 0x301a0a, period: 6, seed: 82, size: 128, repeat: 1 }, { sheen: 0.7, sheenColor: 0xffc080, detail: 'knots', detailRep: 0.7 }),
+        // 第九轮：茅草屋顶换成一根根棕色毛线纤维（不再是光溜溜的红棕针织），光泽压低
+        thatch: fabricMat(THATCH, { sheen: 0.3, sheenColor: 0xd8a870, rough: 1, normalScale: 1.2, color: new THREE.Color(1.5, 1.32, 1.12) }),
+        thatch2: fabricMat(THATCH, { sheen: 0.3, sheenColor: 0xd8a870, rough: 1, normalScale: 1.2, color: new THREE.Color(1.3, 1.15, 1.0) }),
         roofBase: knit({ color: 0x6e3e1e, dark: 0x2e170a, period: 8, seed: 3, size: 128, repeat: 2 }, { sheen: 0.5, sheenColor: 0xffc890 }),
         stone: fabricMat(F.stone, { sheen: 0.5, detail: 'knit', detailRep: 1.2 }),
         stone2: knit({ color: 0x847e74, dark: 0x45413a, period: 12, seed: 93, size: 256, repeat: 1 }, { sheen: 0.5, detail: 'knit', detailRep: 1.2 }),
@@ -6248,7 +6288,7 @@ function buildScene({ mobile }) {
       });
       house.add(hs);
       house.updateMatrixWorld(true);
-      for (const o of furry) furOn(o, { length: o.material.name === 'roofBase' ? 0.02 : 0.024, repeat: 1.2, layers: 3 });
+      for (const o of furry) furOn(o, { length: 0.035, repeat: 1, layers: mobile ? 4 : 6, droop: 0.15, mask: THATCH.mask, shift: new THREE.Vector2(0.025, 0.004) });
       const node = hs.getObjectByName('house') || hs;
       try { const c = JSON.parse(node.userData.chimney); chimLocal = new THREE.Vector3(c[0], c[1], c[2]); } catch (e) { /* 用默认烟囱位置 */ }
       // 针脚：Blender 里量好的折线（石块一圈、稻草排、屋檐、门窗框）
@@ -6442,13 +6482,15 @@ function buildScene({ mobile }) {
     const glow = new THREE.PointLight(0xffa548, HOUSE ? 2.6 : 5.0, 7, 1.4); // 烘焙版：墙上的暖光大半已经烘进贴图了
     glow.position.set(0.0, 0.7, D / 2 + 1.0);
     house.add(glow); warmLights.push(glow);
-    house.scale.setScalar(1.3);
-    place(house, -2.45, -1.45, 0.28, 0.05);
+    // 第九轮照概念图：房子放大、往左后挪，转过来让山墙（门那面）朝右前方
+    house.scale.setScalar(1.62);
+    place(house, -3.45, -3.0, 0.75, 0.05);
     flush(house);
 
     // 烟：两缕卷曲的毛线从烟囱里冒出来，越往上越细，轻轻摆
     house.updateMatrixWorld(true);
     const chimWorld = chimLocal.clone().applyMatrix4(house.matrixWorld);
+    LANDMARKS.chimney = chimWorld.clone(); LANDMARKS.door = new THREE.Vector3(0.34, 0.37, D / 2 + 0.05).applyMatrix4(house.matrixWorld);
     const yarnMat = fabricMat(F.wool, { color: 0xd8d4cc, sheen: 0.8, sheenColor: 0xffffff, detail: 'felt', detailRep: 1.5, emissive: 0x24242c });
     const smoke = new THREE.Group(); smoke.position.copy(chimWorld); root.add(smoke);
     const strands = [];
@@ -6480,6 +6522,7 @@ function buildScene({ mobile }) {
     });
   }
 
+  lap('house');
   // ---- 树：针织树干 + 很多个布团，按面料合并成几个网格 ----
   const tuftGeo = mobile ? pillowBall(5, 0.08, 0.9, 20, 14) : pillowBall(5, 0.08, 0.9, 26, 18);
   const leafFabrics = [F.gingham, F.tweed, F.moss, F.plaid, F.lime];
@@ -6547,6 +6590,7 @@ function buildScene({ mobile }) {
   }
   // 第八轮：Blender 做的树（tools/blender/trees.py）：大布团积云树冠 + 粗毛线树干，烘了环境光遮蔽；载入失败用上面的程序化树
   function bakedTree(name, x, z, scale, rotY) {
+    LANDMARKS[name] = new THREE.Vector3(x, groundY(x, z), z);
     const src = TREES.scene.getObjectByName(name);
     if (!src) return false;
     const tree = new THREE.Group();
@@ -6581,10 +6625,12 @@ function buildScene({ mobile }) {
     TREE_MATS = { gingham: mk(F.gingham, 0), tweed: mk(F.tweed, 1), moss: mk(F.moss, 2), plaid: mk(F.plaid, 3), lime: mk(F.lime, 4),
       bark: bakedMat(fabricMat(F.bark, { sheen: 0.6, sheenColor: 0xffb880, detail: 'knit', detailRep: 1.5 }), B, { aoK: 1, aoDirect: 0.5 }) };
   }
-  if (!(TREES && bakedTree('treeA', 0.55, -2.55, 1.35, 1))) makeTree(0.55, -2.55, 1.35, 1, mobile ? 26 : 34, [0, 1, 2, 4]);
-  if (!(TREES && bakedTree('treeB', -4.75, -0.9, 1.1, 2))) makeTree(-4.75, -0.9, 1.1, 2, mobile ? 22 : 28, [2, 3, 1]);
-  if (!(TREES && bakedTree('treeC', 4.2, 2.0, 1.15, 3))) makeTree(4.2, 2.0, 1.15, 3, mobile ? 22 : 28, [0, 4, 2, 1]);
+  // 第九轮照概念图重摆：中间那棵在房子右后方，左边那棵在左后角，右边那棵在右前方湖边；都放大一点
+  if (!(TREES && bakedTree('treeA', -0.26, -3.3, 1.6, 1))) makeTree(-0.26, -3.3, 1.6, 1, mobile ? 26 : 34, [0, 1, 2, 4]);
+  if (!(TREES && bakedTree('treeB', -5.4, -3.4, 1.35, 2))) makeTree(-5.4, -3.4, 1.35, 2, mobile ? 22 : 28, [2, 3, 1]);
+  if (!(TREES && bakedTree('treeC', 4.55, 2.6, 1.5, 3))) makeTree(4.55, 2.6, 1.5, 3, mobile ? 22 : 28, [0, 4, 2, 1]);
 
+  lap('trees');
   // ---- 灌木与石头 ----
   const bushMats = [leafMats[2], leafMats[1], leafMats[0]];
   const bush = (x, z, s, i) => {
@@ -6596,7 +6642,7 @@ function buildScene({ mobile }) {
     });
     g.scale.setScalar(s); shadowAll(g); place(g, x, z, i);
   };
-  bush(-1.05, -0.55, 1, 0); bush(-3.9, -0.4, 1.1, 1); bush(-1.75, 2.35, 0.85, 2); bush(-3.8, 2.6, 1.0, 2); bush(2.4, 3.2, 0.9, 0); bush(-0.9, 3.9, 0.8, 1);
+  bush(-0.75, -1.95, 1, 0); bush(-5.5, 1.5, 1.2, 1); bush(-4.1, 2.5, 1.0, 2); bush(-2.95, 3.6, 0.85, 2); bush(3.3, 3.9, 0.9, 0); bush(0.7, 4.2, 0.8, 1); bush(-1.0, -3.2, 0.8, 1);
   // ---- 灯笼：弯钩灯柱 + 挂灯 ----
   const ironMat = fabricMat(F.iron, { sheen: 0.3, rough: 0.75 });
   let lampPM = null; // 摆件材质（buildProps 之前先建一份给路灯用）
@@ -6618,6 +6664,7 @@ function buildScene({ mobile }) {
     light.position.set(0.33, 0.78, 0);
     g.add(light); warmLights.push(light);
     place(g, x, z, ry);
+    g.updateMatrixWorld(true); LANDMARKS['lamp' + (z > 0 ? 'Front' : 'House')] = new THREE.Vector3(0.33, 0.8, 0).applyMatrix4(g.matrixWorld);
     glbSeams(stitches, post, { spacing: 0.06, dash: 0.036 });
     const ph = x * 3.1;
     updaters.push((t) => {
@@ -6652,15 +6699,16 @@ function buildScene({ mobile }) {
       lamp.rotation.z = Math.sin(t * 0.9 + ph) * 0.03;
     });
   }
-  makeLantern(0.75, 2.4, -0.4, 1);
-  makeLantern(-0.35, -0.55, 0.6, 0.8);
+  makeLantern(1.63, 3.62, Math.PI, 1);
+  makeLantern(0.15, -2.5, 0, 0.8);
 
   // ---- 星星穹顶、布月亮、毛毡小山（围着整张桌子，转到哪边都在）----
-  const DOME_R = 12;
+  // 第九轮：穹顶收小、做成扁的椭球，罩住布块和一圈小山就好——原来半径 12，小山和穹顶之间露出一圈深色桌面
+  const DOME_R = 12, DX = GA + 2.4, DZ = GB + 2.4, DH = 9.5;
   let hillsRef = [], starsRef = null;
   {
     const sky = TEX.skyTexture(mobile ? 1024 : 2048, mobile ? 512 : 1024);
-    const dome = new THREE.Mesh(new THREE.SphereGeometry(DOME_R, 64, 24, 0, Math.PI * 2, 0, Math.PI / 2),
+    const dome = new THREE.Mesh(new THREE.SphereGeometry(1, 64, 24, 0, Math.PI * 2, 0, Math.PI / 2).scale(DX, DH, DZ).translate(0, 0, ISLAND.cz),
       new THREE.MeshStandardMaterial({ map: sky.map, normalMap: sky.normalMap, roughness: 1, side: THREE.BackSide, emissive: 0xffffff, emissiveMap: sky.map, emissiveIntensity: 0.55 }));
     root.add(dome);
     // 远处一圈毛毡小山
@@ -6670,9 +6718,9 @@ function buildScene({ mobile }) {
     const hillMats = [fabricMat(F.hillA, { sheen: 0.6, sheenColor: 0x9fd0c0, detail: 'cotton', detailRep: 3, detailK: 0.4 }), fabricMat(F.hillB, { sheen: 0.6, sheenColor: 0xb0d890, detail: 'cotton', detailRep: 3, detailK: 0.4 })];
     for (let i = 0; i < 18; i++) {
       const a = (i / 18) * Math.PI * 2 + TEX.hash2(i, 1, 30) * 0.2;
-      const off = 1.9 + TEX.hash2(i, 2, 30) * 0.8, s = 1.8 + TEX.hash2(i, 3, 30) * 1.0;
+      const off = 0.5 + TEX.hash2(i, 2, 30) * 0.7, s = 1.6 + TEX.hash2(i, 3, 30) * 0.9;
       const m = new THREE.Mesh(hillGeo, hillMats[i % 2]);
-      m.position.set(Math.cos(a) * (GA + off), -0.15, Math.sin(a) * (GB + off));
+      { const [ex, ez] = islandEdge(a, 1), L = Math.hypot(ex, ez - ISLAND.cz); m.position.set(ex + ex / L * off, -0.15, ez + (ez - ISLAND.cz) / L * off); }
       m.scale.set(s * 1.6, 0.7 + TEX.hash2(i, 4, 30) * 0.6, s * 0.7);
       m.rotation.y = -Math.atan2(Math.sin(a) * GA, Math.cos(a) * GB) + Math.PI / 2;
       root.add(m); hills.push(m); hillsRef = hills;
@@ -6704,9 +6752,9 @@ function buildScene({ mobile }) {
     const list = [], twinkle = [];
     for (let i = 0; i < 22; i++) {
       const az = (i / 22) * Math.PI * 2 + TEX.hash2(i, 1, 90) * 0.25;
-      const y = 2.0 + TEX.hash2(i, 2, 90) * 2.6, R = DOME_R * 0.97;
-      const horiz = Math.sqrt(Math.max(0.01, R * R - y * y));
-      const pos = new THREE.Vector3(Math.cos(az) * horiz, y, Math.sin(az) * horiz);
+      const el = 0.32 + TEX.hash2(i, 2, 90) * 0.5;
+      const pos = new THREE.Vector3(Math.cos(az) * Math.cos(el) * DX * 0.97, Math.sin(el) * DH * 0.97, Math.sin(az) * Math.cos(el) * DZ * 0.97 + ISLAND.cz);
+      const y = pos.y;
       const s = 0.18 + TEX.hash2(i, 3, 90) * 0.22;
       const q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(pos, new THREE.Vector3(0, y * 0.6, 0), new THREE.Vector3(0, 1, 0)));
       q.multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(0, Math.PI, TEX.hash2(i, 4, 90) * 0.4)));
@@ -6720,7 +6768,10 @@ function buildScene({ mobile }) {
     updaters.push((t) => { starMat.emissiveIntensity = 0.5 + 0.12 * Math.sin(t * 1.7); });
   }
   // 月亮：挂在湖后面的一块布垫子，线吊在穹顶上
-  const moonPos = new THREE.Vector3(5.6, 2.3, -8.2);
+  // 第九轮：穹顶收小了，月亮挂到右后方穹顶里面，正好落在概念图里月亮的位置（同角度机位下）
+  const moonPos = new THREE.Vector3(4.6, 2.55, -4.7);
+  LANDMARKS.moon = moonPos.clone(); LANDMARKS.front = new THREE.Vector3(0, groundY(0, GB * 0.98), GB); LANDMARKS.left = new THREE.Vector3(-GA, groundY(-GA * 0.98, 0), 0);
+  { const s0 = new THREE.Vector3(0.7, LAKE_Y + 0.2, -1.1), d = new THREE.Vector3(2.98, 0, -1.62).normalize(); LANDMARKS.dockNear = s0.clone().addScaledVector(d, 0.3); LANDMARKS.dockFar = s0.clone().addScaledVector(d, 3.2); }
   {
     const R = 1.15;
     const moonMat = fabricMat(F.moon, { sheen: 0.7, sheenColor: 0xfff6e0, emissive: 0xffe2a8, detail: 'cotton', detailRep: 2.5, detailK: 0.5, detailN: 0.8 });
@@ -6743,15 +6794,18 @@ function buildScene({ mobile }) {
     const mFront = new THREE.PointLight(0xfff0d0, 2.2, 3.2, 2);
     mFront.position.copy(moonPos).addScaledVector(facing, 1.5).add(new THREE.Vector3(-0.6, 0.9, 0));
     root.add(mFront);
-    const thread = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, DOME_R, 4), new THREE.MeshBasicMaterial({ color: 0x8a8070 }));
-    thread.position.set(moonPos.x, moonPos.y + R + DOME_R / 2, moonPos.z);
+    const TL = DH - moonPos.y - R;
+    const thread = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, TL, 4), new THREE.MeshBasicMaterial({ color: 0x8a8070 }));
+    thread.position.set(moonPos.x, moonPos.y + R + TL / 2, moonPos.z);
     root.add(thread);
     // 月亮自己也发一点暖白光，照亮湖面这一侧
   }
 
+  lap('lamps+sky');
   // ---- 摆件：菜园、栈桥、小白花、石头、小人和小狗 ----
   const props = buildProps({ root, place, groundY, stitches, F, fabricMat, furOn, updaters, mobile, tuftGeo, UP, shadowAll, S });
 
+  lap('props');
   // ---- 针脚合成一个网格 ----
   const stitchMesh = stitches.build(threadMat);
   root.add(stitchMesh);
@@ -6850,7 +6904,7 @@ function buildScene({ mobile }) {
     }
   }
 
-  return { scene, updaters, beforeRender, onTap, fireflies: ffMat, moon, warmLights, stitchCount };
+  return { scene, updaters, beforeRender, onTap, fireflies: ffMat, moon, warmLights, stitchCount, landmarks: LANDMARKS, timing: (lap('rest'), TIMING) };
 }
 
 // 盒式投影 UV：按每个三角面朝向选平面，适合重复的布纹
@@ -6936,7 +6990,7 @@ function buildProps(ctx) {
     stem: fabricMat(S('linen', { color: 0x4e7a2c, dark: 0x24401a, period: 4, seed: 39, size: 128, repeat: 1, fuzz: 0 }), { sheen: 0.3 }),
     wood: fabricMat(S('knit', { color: 0x8a5a34, dark: 0x45281a, period: 10, seed: 31, size: 256, repeat: 1 }), { sheen: 0.5, sheenColor: 0xffc890, detail: 'knit', detailRep: 1.4 }),
     woodDark: fabricMat(S('knit', { color: 0x6a4228, dark: 0x2e1a0e, period: 9, seed: 53, size: 256, repeat: 1 }), { sheen: 0.5, sheenColor: 0xffc890, detail: 'knit', detailRep: 1.4 }),
-    rock: fabricMat(S('knit', { color: 0x8c8880, dark: 0x45423c, period: 10, seed: 40, size: 256, repeat: 3 }), { sheen: 0.15, sheenColor: 0xc0c4d0, detail: 'knit', detailRep: 1.5, detailK: 0.6 }),
+    rock: fabricMat(S('knit', { color: 0x8c93a0, dark: 0x464c58, period: 10, seed: 40, size: 256, repeat: 3 }), { sheen: 0.3, sheenColor: 0xc8d0e0, detail: 'knit', detailRep: 1.5, detailK: 0.6 }), // 第九轮：冷一点的蓝灰，像概念图
   } : null;
   if (PM) for (const m of Object.values(PM)) bakedMat(m, PB);
   // 从 props.glb 取一个节点：换材质、开阴影，返回克隆
@@ -6954,8 +7008,8 @@ function buildProps(ctx) {
     const g = new THREE.Group();
     gardenNode.position.set(0, 0, 0); gardenNode.rotation.set(0, 0, 0);
     g.add(gardenNode);
-    g.scale.setScalar(1.05);
-    place(g, -3.05, 1.05, 0.28, 0.03);
+    g.scale.setScalar(1.45);
+    place(g, -4.5, -0.4, 0.47, 0.03);
     g.updateMatrixWorld(true);
     const furry = []; gardenNode.traverse((o) => { if (o.isMesh && !o.isInstancedMesh && (o.material === PM.cabbage || o.material === PM.soilRow)) furry.push(o); });
     for (const o of furry) furOn(o, { length: o.material === PM.cabbage ? 0.012 : 0.018, repeat: 0.8, layers: 3 });
@@ -7028,9 +7082,10 @@ function buildProps(ctx) {
   // ---------- 木栈桥：布包的木条，柱子上缝 X ----------
   const dockNode = takeProp('dock');
   if (dockNode) {
-    const s0 = V3(0.95, 0, -0.55), s1 = V3(3.05, 0, -1.05);
+    // 第九轮照概念图：栈桥长一点、宽一点，从小路右边的岸上伸进湖里
+    const s0 = V3(0.7, 0, -1.1), s1 = V3(3.68, 0, -2.72);
     const dir = s1.clone().sub(s0).normalize();
-    dockNode.position.set(s0.x, LAKE_Y + 0.17, s0.z);
+    dockNode.position.set(s0.x, LAKE_Y + 0.17, s0.z); dockNode.scale.setScalar(1.55);
     dockNode.rotation.set(0, -Math.atan2(dir.z, dir.x), 0);
     root.add(dockNode);
     glbSeams(stitches, dockNode, { spacing: 0.05, dash: 0.03 });
@@ -7112,7 +7167,7 @@ function buildProps(ctx) {
     let placed = 0;
     for (let i = 0; i < 1200 && placed < N; i++) {
       const x = (TEX.hash2(i, 1, 70) - 0.5) * 2 * GA * 0.9, z = (TEX.hash2(i, 2, 70) - 0.5) * 2 * GB * 0.9;
-      const r = Math.hypot(x / GA, z / GB);
+      const r = islandR(x, z);
       if (r > 0.9 || TEX.lakeMask(x, z) > 0.15) continue;
       // 前景（z 大）多放
       if (TEX.hash2(i, 3, 70) > 0.25 + (z / GB) * 0.6) continue;
@@ -7139,19 +7194,20 @@ function buildProps(ctx) {
     const add = stoneGeos.length
       ? (x, z, s, ry) => {
         const k = Math.floor(TEX.hash2(Math.round(x * 10), Math.round(z * 10), 61) * stoneGeos.length), sg = stoneGeos[k];
-        const M = M4(V3(x, groundY(x, z) - s * 0.12, z), [0, ry, 0], [s * 5, s * 5, s * 5]);
+        // 第九轮：石头堆高一点（原来像一块块扁饼），针脚稀一点
+        const M = M4(V3(x, groundY(x, z) - s * 0.12, z), [0, ry, 0], [s * 5, s * 8, s * 5]);
         rocks.push({ geo: sg.geo, matrix: M });
         const tmp = new THREE.Object3D(); tmp.userData.seams = sg.node.userData.seams; tmp.matrixAutoUpdate = false; tmp.matrix.copy(M); tmp.matrixWorld.copy(M);
         tmp.updateMatrixWorld = () => {};
-        glbSeams(stitches, tmp, { spacing: 0.07, dash: 0.034 });
+        glbSeams(stitches, tmp, { spacing: 0.11, dash: 0.03 });
       }
       : (x, z, s, ry) => rocks.push({ geo: tuftGeo, matrix: M4(V3(x, groundY(x, z) + s * 0.25, z), [0, ry, 0], [s * 1.3, s * 0.72, s]) });
     for (let i = 0; i < 9; i++) {
       const a = 2.2 + i * 0.27, { cx, cz, rx, rz } = TEX.LAKE;
       const x = cx + Math.cos(a) * rx * 0.97, z = cz + Math.sin(a) * rz * 0.97;
-      if (Math.hypot(x / GA, z / GB) < 0.93) add(x, z, 0.14 + TEX.hash2(i, 2, 3) * 0.12, i);
+      if (islandR(x, z) < 0.93) add(x, z, 0.14 + TEX.hash2(i, 2, 3) * 0.12, i);
     }
-    [[1.6, 1.6, 0.26], [1.95, 1.8, 0.16], [-1.6, 3.0, 0.24], [3.0, 3.2, 0.22], [-0.95, 3.35, 0.16], [0.95, 3.1, 0.2], [-4.4, 1.9, 0.2], [2.6, 2.2, 0.14]].forEach(([x, z, s], i) => add(x, z, s, i * 1.3));
+    [[0.9, 0.9, 0.26], [1.3, 1.15, 0.16], [-3.4, 2.7, 0.24], [3.4, 3.7, 0.22], [0.2, 3.7, 0.16], [2.5, 3.0, 0.2], [-5.3, 1.9, 0.2], [2.9, 1.6, 0.14]].forEach(([x, z, s], i) => add(x, z, s, i * 1.3));
     const m = merged(rocks, stoneGeos.length ? PM.rock : mats.rock);
     furOn(m, { length: 0.012, repeat: 0.5 });
   }
@@ -7309,7 +7365,7 @@ function buildProps(ctx) {
       girlHair: fabricMat(S('knit', { color: 0x8a5634, dark: 0x40240e, period: 7, seed: 74, size: 128, repeat: 3 }), { sheen: 0.5, sheenColor: 0xffb070, detail: 'knots', detailRep: 1 }),
       // 第八轮：男孩头发分深浅，底下一层深棕
       hairLight: fabricMat(S('knit', { color: 0x8c5a36, dark: 0x3a2212, period: 7, seed: 77, size: 128, repeat: 3 }), { sheen: 0.6, sheenColor: 0xffc080, detail: 'knots', detailRep: 1 }),
-      hairDark: fabricMat(S('knit', { color: 0x2e1c10, dark: 0x120a04, period: 7, seed: 78, size: 128, repeat: 3 }), { sheen: 0.3, detail: 'knots', detailRep: 1 }),
+      hairDark: fabricMat(S('knit', { color: 0x40281a, dark: 0x1c1008, period: 7, seed: 78, size: 128, repeat: 3 }), { sheen: 0.3, detail: 'knots', detailRep: 1 }),
       eye: mats.black, nose: mats.black, cheek: mats.cheek, button: mats.beanie, dog: mats.dog, dogBrown: mats.dogBrown,
     };
     // 哪些布料加毛线壳层：长度是往外鼓的最大距离（小人约 0.7 高），fuzz 是散纤维多少
@@ -7438,19 +7494,19 @@ function buildProps(ctx) {
     l.add(mesh(new THREE.CylinderGeometry(GR + 0.01, GR + 0.014, 0.018, 6), mats.iron, 0, -GH / 2 - 0.008, 0));
     lamp.userData.l = l;
   }
-  const girlLight = new THREE.PointLight(0xff9a3c, 2.8, 3.6, 1.3); // 第七轮：灯笼照得更远，两个人的后背都染上暖色
+  const girlLight = new THREE.PointLight(0xff9a3c, 2.8, 4.6, 1.3); // 第七轮：灯笼照得更远，两个人的后背都染上暖色
   lamp.add(girlLight);
   girlLight.position.y = -0.135;
   // 脚底一块柔和的接触阴影，让人和狗踩在地上
   const blobTex = (() => { const c = TEX.makeCanvas(64, 64), x = c.getContext('2d'); const g = x.createRadialGradient(32, 32, 2, 32, 32, 31); g.addColorStop(0, 'rgba(0,0,0,0.55)'); g.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = g; x.fillRect(0, 0, 64, 64); const t = new THREE.CanvasTexture(c); return t; })();
   const blob = (w, d) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: blobTex, transparent: true, depthWrite: false })); m.renderOrder = 1; return m; };
-  const pairBlob = blob(0.9, 0.55), dogBlob = blob(0.42, 0.55);
+  const pairBlob = blob(1.3, 0.8), dogBlob = blob(0.6, 0.8);
   root.add(pairBlob, dogBlob);
   const pair = new THREE.Group();
   const SPREAD = GF ? 0.22 : 0.15; // 布偶小人身子宽，两人站开一点
   boy.g.position.x = SPREAD; girl.g.position.x = -SPREAD;
   pair.add(boy.g, girl.g);
-  pair.scale.setScalar(1.8);
+  pair.scale.setScalar(2.6); // 第九轮：照概念图放大（概念图里两个人差不多有门的两倍高）
   root.add(pair);
 
   // 小狗：米白布偶，背上一大块棕斑、一只眼睛一圈棕，耳朵下垂，尾巴翘起来；
@@ -7515,14 +7571,14 @@ function buildProps(ctx) {
       else if (n.startsWith('leg')) dparts['leg' + (c.position.x > 0 ? 1 : -1) + (c.position.z > 0 ? 1 : -1)] = c;
     }
   }
-  dog.scale.setScalar(1.75);
+  dog.scale.setScalar(2.5);
   root.add(dog);
 
   // ---- 沿小路走：从前沿走到门口，停一下转身，再走回来 ----
   const pathCurve = new THREE.CatmullRomCurve3(TEX.PATH_PTS.map(([x, z]) => V3(x, 0, z)));
   const PL = pathCurve.getLength();
-  const SPEED = 0.16;
-  const U0 = 0.12, U1 = 0.86; // 走到的范围（不走出底座、不撞门）
+  const SPEED = 0.21;
+  const U0 = 0.12, U1 = 0.8; // 走到的范围（不走出底座、不撞门）
   const span = (U1 - U0) * PL / SPEED; // 单程秒数
   const TURN = 2.2;
   function walkState(t) {
@@ -7565,13 +7621,13 @@ function buildProps(ctx) {
     lamp.userData.l.rotation.z = Math.sin(t * 1.7) * 0.25; lamp.userData.l.rotation.x = Math.sin(t * 1.3 + 1) * 0.15;
     girlLight.intensity = 2.8 * (1 + 0.06 * Math.sin(t * 9.1) + 0.04 * Math.sin(t * 14.3));
     // 小狗跟在后面一点、偏一侧
-    const du = (0.75 / PL) * (st.moving ? st.dir : (st.dir > 0 ? 1 : -1) * (1 - 2 * st.turn));
+    const du = (1.05 / PL) * (st.moving ? st.dir : (st.dir > 0 ? 1 : -1) * (1 - 2 * st.turn));
     const dp = posOn(st.u - du);
     const sideV = V3(Math.cos(yaw), 0, -Math.sin(yaw));
-    dog.position.copy(dp).addScaledVector(sideV, 0.42 + 0.12 * Math.sin(t * 0.4));
+    dog.position.copy(dp).addScaledVector(sideV, 0.6 + 0.15 * Math.sin(t * 0.4));
     dog.position.y = groundY(dog.position.x, dog.position.z) + 0.02 + (st.moving ? Math.abs(Math.sin(t * 9)) * 0.02 : 0);
     { const db = Math.abs(Math.sin(t * 9)), dq = st.moving ? (1 - db) * 0.05 : 0.008 * Math.sin(t * 2.6);
-      dog.scale.set(1.75 * (1 + dq * 0.5), 1.75 * (1 - dq), 1.75 * (1 + dq * 0.3)); }
+      dog.scale.set(2.5 * (1 + dq * 0.5), 2.5 * (1 - dq), 2.5 * (1 + dq * 0.3)); }
     const look = pair.position.clone().sub(dog.position);
     dog.rotation.y = Math.atan2(look.x, look.z);
     dparts.tail.rotation.z = Math.sin(t * 14) * 0.55;
@@ -7749,11 +7805,12 @@ const status = document.getElementById('status');
 status.textContent = '正在缝…… 0%';
 if (SHOT) document.body.classList.add('shot');
 
-const camera = new THREE.PerspectiveCamera(30, 1, 0.3, 90);
-const target = new THREE.Vector3(0.0, 0.6, -0.4);
+const camera = new THREE.PerspectiveCamera(22, 1, 0.3, 90);
+// 第九轮：横屏默认机位和概念图同角度（用地标拟合出来的：俯视 31°、视角 22°、距离 23）
+const target = new THREE.Vector3(0.0, 0.3, -1.6);
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
-const view = { az: 0.0, pitch: (23 * Math.PI) / 180, dist: 14.5, autoSpin: !SHOT && !reduceMotion };
-const HERO_AZ = 0.0;
+const view = { az: 0.04, pitch: (31 * Math.PI) / 180, dist: 23, autoSpin: !SHOT && !reduceMotion };
+const HERO_AZ = 0.04;
 
 function resize() {
   const w = innerWidth, h = innerHeight;
@@ -7763,15 +7820,15 @@ function resize() {
   camera.aspect = w / h;
   // 竖屏：视角放宽一点，再按需要的水平视野把相机拉远，整块布才放得进画面
   const a = w / h;
-  camera.fov = a < 1 ? 40 : 30;
+  camera.fov = SHOT && params.has('fov') ? Number(params.get('fov')) : (a < 1 ? 34 : 22);
   // 竖屏（手机）：镜头抬高一点、近一点，布块在竖直方向占得更满，下面少一截空桌面；手指动过以后就不再改
   if (!view.touched) {
     const portrait = a < 1;
-    view.pitch = ((portrait ? 33 : 23) * Math.PI) / 180;
-    view.dist = portrait ? 12.8 : 14.5;
-    target.set(portrait ? -0.1 : 0.0, portrait ? 1.1 : 0.6, portrait ? -0.2 : -0.4);
+    view.pitch = ((portrait ? 38 : 31) * Math.PI) / 180;
+    view.dist = portrait ? 18.5 : 23;
+    target.set(portrait ? -1.2 : 0.0, portrait ? 0.9 : 0.3, portrait ? -1.0 : -1.6);
   }
-  const needHalfTan = Math.tan((15 * Math.PI) / 180) * 1.5; // 横屏 3:2 时的水平半视角
+  const needHalfTan = Math.tan((11 * Math.PI) / 180) * 1.5; // 横屏 3:2 时的水平半视角
   distScale = a < 1.5 ? Math.max(1, (needHalfTan / (Math.tan((camera.fov * Math.PI) / 360) * a)) * 0.7) : 1;
   camera.updateProjectionMatrix();
   post.setSize(Math.round(w * dpr), Math.round(h * dpr));
@@ -7818,7 +7875,7 @@ function start() {
     } else if (pointers.size === 2) {
       const [a, b] = [...pointers.values()];
       const d = Math.hypot(a[0] - b[0], a[1] - b[1]);
-      if (lastPinch) view.dist = Math.min(30, Math.max(9, view.dist * (lastPinch / d)));
+      if (lastPinch) view.dist = Math.min(38, Math.max(10, view.dist * (lastPinch / d)));
       lastPinch = d;
     }
   });
@@ -7834,7 +7891,7 @@ function start() {
     pointers.delete(e.pointerId); if (pointers.size < 2) lastPinch = 0;
   };
   canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', up);
-  canvas.addEventListener('wheel', (e) => { e.preventDefault(); view.dist = Math.min(30, Math.max(9, view.dist * (1 + e.deltaY * 0.001))); }, { passive: false });
+  canvas.addEventListener('wheel', (e) => { e.preventDefault(); view.dist = Math.min(38, Math.max(10, view.dist * (1 + e.deltaY * 0.001))); }, { passive: false });
 
   // ---- 画质档位（省电模式）----
   // 0 全开；1 降分辨率；2 绒毛减半；3 关景深、泛光减半；4 绒毛全关、分辨率 1 倍

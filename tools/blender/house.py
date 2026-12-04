@@ -323,38 +323,36 @@ for side in (-1, 1):
     up_n = Vector((side * sin(ang), 0, cos(ang)))
     R = Matrix(((down.x, 0, up_n.x), (0, 1, 0), (down.z, 0, up_n.z))).to_4x4()
     base = Matrix.Translation((cx, 0, cz)) @ R
-    # 软垫屋面（看得见的是下面和边，上面被稻草排盖住）
-    bm = pillow(slopeLen, RZ, 0.2, r=0.07, puff=0.03, back=True, uvscale=1.2)
-    # pillow 的“正面”朝 -y，这里要让厚度方向朝 z：先绕 x 转 90°
-    place(bm, base @ Matrix.Rotation(-pi / 2, 4, 'X'))
-    B.add(bm, 'roofBase')
-    # 稻草排：从屋脊往屋檐 7 排，每排一束压扁的粗卷，往下压着下一排
-    NR = 8
-    for i in range(NR):
-        t = i / (NR - 1)
-        s = -slopeLen / 2 + 0.13 + t * (slopeLen - 0.26)
-        pts = []
-        for j in range(29):
-            yy = -RZ / 2 + 0.13 + j / 28 * (RZ - 0.26)
-            wob = 0.014 * sin(j * 0.77 + i * 2.1) + 0.006 * sin(j * 1.8 + i)
-            pts.append(base @ Vector((s + wob, yy, 0.1 + 0.03 + 0.012 * t + 0.006 * sin(j * 1.26 + i))))
-        rad = 0.1
-        bm = sweep(pts, rad, n=10, aspect=0.42, ref=up_n, vscale=6, caps=True, ply=0.03, plyFreq=22)
-        B.add(bm, 'thatch' if i % 2 else 'thatch2')
-        # 每排上面一行白色跑针
-        B.seam([base @ Vector((s - 0.02 + 0.012 * sin(j * 1.3 + i * 2.1), -RZ / 2 + 0.06 + j / 24 * (RZ - 0.12), 0.1 + 0.035 + rad * 0.55 + 0.012)) for j in range(25)], up_n)
-    # 屋檐一圈：粗圆卷边
-    eave = [base @ Vector((slopeLen / 2 - 0.02, -RZ / 2 + 0.03 + j / 32 * (RZ - 0.06), 0.06)) for j in range(33)]
-    B.add(sweep(eave, 0.075, n=10, ref=up_n, vscale=6, ply=0.03, plyFreq=24), 'thatch2')
-    B.seam([p + down * 0.02 + up_n * 0.075 for p in eave[1:-1]], up_n)
-    # 前后山墙边：沿坡的卷边
+    # 第九轮：整片屋顶是一块厚厚的毛线垫子（不再是一排排香肠），边是圆的；表面一道道缓缓的起伏像一层层压着的茅草，
+    # 再加一点随机小鼓包。毛茸茸的纤维在网页里用“纤维”壳层做
+    TH = 0.26
+    bm = pillow(slopeLen + 0.06, RZ + 0.04, TH, r=0.12, puff=0.03, back=True, segx=26, segz=18, uvscale=1.0)
+    ROWW = (slopeLen + 0.06) / 6
+    for v in bm.verts:
+        if v.co.y < -0.02:
+            x, z = v.co.x, v.co.z
+            k = min(1.0, (-v.co.y) / (TH / 2))
+            row = 0.5 + 0.5 * cos(2 * pi * (x + slopeLen / 2) / ROWW)
+            v.co.y -= k * (0.02 * row + 0.01 * sin(z * 7.3 + x * 3.1) * sin(x * 5.2 - z * 2.3))
+    place(bm, base @ Matrix.Translation((0, 0, 0.04)) @ Matrix.Rotation(-pi / 2, 4, 'X'))
+    rbm = bm.copy(); rbm.verts.ensure_lookup_table(); rbm.faces.ensure_lookup_table(); rbvh = BVHTree.FromBMesh(rbm)
+    B.add(bm, 'thatch')
+    def on_roof(lx, ly, lift=0.012):
+        o = base @ Vector((lx, ly, 0.6))
+        loc, nor, idx, dist = rbvh.ray_cast(o, -up_n)
+        return (loc + nor * lift, nor) if loc is not None else (base @ Vector((lx, ly, 0.2)), up_n)
+    # 白色跑针：每道起伏的坡上一行，屋檐和两边山墙边各一行
+    for i in range(6):
+        xx = -slopeLen / 2 + (i + 0.62) * ROWW
+        pts = [on_roof(xx + 0.006 * sin(j * 0.45 + i * 2.1), -RZ / 2 + 0.12 + j / 24 * (RZ - 0.24)) for j in range(25)]
+        B.seams.append((False, pts))
+    B.seams.append((False, [on_roof(slopeLen / 2 - 0.07, -RZ / 2 + 0.1 + j / 24 * (RZ - 0.2)) for j in range(25)]))
     for e in (-1, 1):
-        rake = [base @ Vector((-slopeLen / 2 + 0.06 + j / 24 * (slopeLen - 0.1), e * (RZ / 2 - 0.06), 0.12)) for j in range(25)]
-        B.add(sweep(rake, 0.095, n=10, ref=Vector((0, e, 0)), vscale=6, ply=0.03, plyFreq=24), 'thatch')
-        B.seam([p + Vector((0, e * 0.097, 0)) for p in rake[1:-1]], Vector((0, e, 0)))
+        B.seams.append((False, [on_roof(-slopeLen / 2 + 0.12 + j / 16 * (slopeLen - 0.2), e * (RZ / 2 - 0.05)) for j in range(17)]))
+    rbm.free()
 # 屋脊圆枕
 ridge = [Vector((0, -RZ / 2 - 0.03 + j / 24 * (RZ + 0.06), H + RISE + 0.22)) for j in range(25)]
-B.add(sweep(ridge, 0.12, n=12, vscale=5, ply=0.03, plyFreq=22), 'thatch2')
+B.add(sweep(ridge, 0.135, n=12, vscale=5, ply=0.02, plyFreq=22), 'thatch2')
 B.seam([p + Vector((0, 0, 0.12)) for p in ridge[1:-1]], Vector((0, 0, 1)))
 
 # ---------------- 烟囱：灰色针织石块垒四圈，顶上一圈粗边 ----------------

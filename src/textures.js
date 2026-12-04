@@ -219,11 +219,21 @@ function swatch(kind, opt) {
 }
 
 // ---- 拼布地面：一整张，覆盖世界坐标 x,z ∈ [-HALF, HALF] ----
-const GROUND_HALF = 6.4;
-// 小路：从前沿弯到小屋门口（世界坐标）
-const PATH_PTS = [[0.35, 5.0], [0.15, 3.8], [-0.5, 2.75], [-0.2, 1.65], [-0.85, 0.75], [-1.55, 0.2], [-1.8, -0.2]];
+const GROUND_HALF = 6.7;
+// 第九轮：布块的形状从椭圆改成圆角矩形（超椭圆，指数 3），照概念图：后面左边能放下房子和树
+// 中心往后挪一点（cz），按概念图同角度机位反推：前沿到 z≈4.6，左后角要放得下房子和一棵树
+const ISLAND = { a: 6.2, b: 4.9, n: 3, cz: -0.3 };
+function islandR(x, z) { return Math.pow(Math.pow(Math.abs(x / ISLAND.a), ISLAND.n) + Math.pow(Math.abs((z - ISLAND.cz) / ISLAND.b), ISLAND.n), 1 / ISLAND.n); }
+// 方向 phi、相对半径 rr 处的点（rr=1 在边上）
+function islandEdge(phi, rr = 1) {
+  const c = Math.cos(phi), s = Math.sin(phi);
+  const k = 1 / Math.pow(Math.pow(Math.abs(c), ISLAND.n) + Math.pow(Math.abs(s), ISLAND.n), 1 / ISLAND.n);
+  return [ISLAND.a * rr * c * k, ISLAND.b * rr * s * k + ISLAND.cz];
+}
+// 小路：从前沿弯到小屋门口（世界坐标）。第九轮照概念图重摆：从前沿偏左上来，弯一下到右转向门口
+const PATH_PTS = [[-1.9, 5.1], [-1.85, 3.9], [-1.3, 2.6], [-0.85, 1.4], [-0.95, 0.3], [-1.3, -0.9], [-1.6, -1.8]];
 // 湖：右后方一大片，岸线带一点起伏。返回 0（陆地）到 1（水下）
-const LAKE = { cx: 3.7, cz: -1.7, rx: 3.5, rz: 2.7 };
+const LAKE = { cx: 3.9, cz: -2.6, rx: 4.1, rz: 3.6 };
 function lakeMask(x, z) {
   const dx = (x - LAKE.cx) / LAKE.rx, dz = (z - LAKE.cz) / LAKE.rz;
   const a = Math.atan2(dz, dx);
@@ -259,13 +269,14 @@ function groundTexture(size) {
   };
 
   // 拼布块：把一大块布反复横竖切开，得到大小不一的长方形（像真拼布被子），整体再转一个小角度
-  const greens = [hex(0x4f6c28), hex(0x648232), hex(0x3a5524), hex(0x7f9236), hex(0x47652c), hex(0x6d8a3a)];
+  // 第九轮：照概念图往橄榄绿、苔绿靠（少一点蓝、暖一点）
+  const greens = [hex(0x56692a), hex(0x6c8034), hex(0x43562a), hex(0x87913e), hex(0x4f652c), hex(0x76883c)];
   const cream = hex(0xe4dcbc), thread = hex(0xf1e8d0), tan = hex(0x9c8156), tanDark = hex(0x5a4228);
   const ROT = 0.21, cr = Math.cos(ROT), sr = Math.sin(ROT), C0 = size / 2;
   const rects = [];
   (function split(x0, y0, x1, y1, depth, seed) {
     const w = x1 - x0, h = y1 - y0, big = Math.max(w, h) / ppu;
-    const stop = big < 1.05 || (big < 2.3 && hash2(seed, depth, 61) < 0.5);
+    const stop = big < 0.8 || (big < 1.6 && hash2(seed, depth, 61) < 0.5); // 第九轮：布块切小一点，像概念图里密密的小块
     if (stop) { rects.push([x0, y0, x1, y1]); return rects.length - 1; }
     const t = 0.34 + hash2(seed, depth, 62) * 0.32;
     if (w > h) { const m = x0 + w * t; split(x0, y0, m, y1, depth + 1, seed * 2 + 1); split(m, y0, x1, y1, depth + 1, seed * 2 + 2); }
@@ -388,7 +399,7 @@ function groundTexture(size) {
     }
     // 布块的侧面（肩往外）：一圈绿白格子布，和地面之间压一道缝
     {
-      const rr = Math.hypot(wx / 6.4, wz / 4.6);
+      const rr = islandR(wx, wz);
       if (rr > 0.925) {
         const t = smooth(0.925, 0.945, rr);
         const c = 12, bx = Math.floor(x / c) & 1, by = Math.floor(y / c) & 1;
@@ -550,4 +561,4 @@ function patchworkTexture(size = 512, seed = 9) {
   return { map: toTexture(P.canvas), normalMap: toTexture(normalCanvas(P, 1.4), { srgb: false }) };
 }
 
-const TEX = { patchworkTexture, swatch, quiltTexture, groundTexture, woodTexture, windowTexture, woolTexture, skyTexture, furTexture, lakeMask, LAKE, GROUND_HALF, PATH_PTS, PATH_HALF, fbm, vnoise, hash2, normalCanvas, toTexture, makeCanvas };
+const TEX = { islandR, islandEdge, ISLAND, patchworkTexture, swatch, quiltTexture, groundTexture, woodTexture, windowTexture, woolTexture, skyTexture, furTexture, lakeMask, LAKE, GROUND_HALF, PATH_PTS, PATH_HALF, fbm, vnoise, hash2, normalCanvas, toTexture, makeCanvas };

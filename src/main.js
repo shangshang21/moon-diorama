@@ -20,11 +20,12 @@ const status = document.getElementById('status');
 status.textContent = '正在缝…… 0%';
 if (SHOT) document.body.classList.add('shot');
 
-const camera = new THREE.PerspectiveCamera(30, 1, 0.3, 90);
-const target = new THREE.Vector3(0.0, 0.6, -0.4);
+const camera = new THREE.PerspectiveCamera(22, 1, 0.3, 90);
+// 第九轮：横屏默认机位和概念图同角度（用地标拟合出来的：俯视 31°、视角 22°、距离 23）
+const target = new THREE.Vector3(0.0, 0.3, -1.6);
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
-const view = { az: 0.0, pitch: (23 * Math.PI) / 180, dist: 14.5, autoSpin: !SHOT && !reduceMotion };
-const HERO_AZ = 0.0;
+const view = { az: 0.04, pitch: (31 * Math.PI) / 180, dist: 23, autoSpin: !SHOT && !reduceMotion };
+const HERO_AZ = 0.04;
 
 function resize() {
   const w = innerWidth, h = innerHeight;
@@ -34,15 +35,15 @@ function resize() {
   camera.aspect = w / h;
   // 竖屏：视角放宽一点，再按需要的水平视野把相机拉远，整块布才放得进画面
   const a = w / h;
-  camera.fov = a < 1 ? 40 : 30;
+  camera.fov = SHOT && params.has('fov') ? Number(params.get('fov')) : (a < 1 ? 34 : 22);
   // 竖屏（手机）：镜头抬高一点、近一点，布块在竖直方向占得更满，下面少一截空桌面；手指动过以后就不再改
   if (!view.touched) {
     const portrait = a < 1;
-    view.pitch = ((portrait ? 33 : 23) * Math.PI) / 180;
-    view.dist = portrait ? 12.8 : 14.5;
-    target.set(portrait ? -0.1 : 0.0, portrait ? 1.1 : 0.6, portrait ? -0.2 : -0.4);
+    view.pitch = ((portrait ? 38 : 31) * Math.PI) / 180;
+    view.dist = portrait ? 18.5 : 23;
+    target.set(portrait ? -1.2 : 0.0, portrait ? 0.9 : 0.3, portrait ? -1.0 : -1.6);
   }
-  const needHalfTan = Math.tan((15 * Math.PI) / 180) * 1.5; // 横屏 3:2 时的水平半视角
+  const needHalfTan = Math.tan((11 * Math.PI) / 180) * 1.5; // 横屏 3:2 时的水平半视角
   distScale = a < 1.5 ? Math.max(1, (needHalfTan / (Math.tan((camera.fov * Math.PI) / 360) * a)) * 0.7) : 1;
   camera.updateProjectionMatrix();
   post.setSize(Math.round(w * dpr), Math.round(h * dpr));
@@ -89,7 +90,7 @@ function start() {
     } else if (pointers.size === 2) {
       const [a, b] = [...pointers.values()];
       const d = Math.hypot(a[0] - b[0], a[1] - b[1]);
-      if (lastPinch) view.dist = Math.min(30, Math.max(9, view.dist * (lastPinch / d)));
+      if (lastPinch) view.dist = Math.min(38, Math.max(10, view.dist * (lastPinch / d)));
       lastPinch = d;
     }
   });
@@ -105,7 +106,7 @@ function start() {
     pointers.delete(e.pointerId); if (pointers.size < 2) lastPinch = 0;
   };
   canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', up);
-  canvas.addEventListener('wheel', (e) => { e.preventDefault(); view.dist = Math.min(30, Math.max(9, view.dist * (1 + e.deltaY * 0.001))); }, { passive: false });
+  canvas.addEventListener('wheel', (e) => { e.preventDefault(); view.dist = Math.min(38, Math.max(10, view.dist * (1 + e.deltaY * 0.001))); }, { passive: false });
 
   // ---- 画质档位（省电模式）----
   // 0 全开；1 降分辨率；2 绒毛减半；3 关景深、泛光减半；4 绒毛全关、分辨率 1 倍

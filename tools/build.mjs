@@ -25,7 +25,7 @@ fs.writeFileSync(path.join(root, 'src/gltf.gen.js'), gltfChunk);
 // 资源：Blender 做的模型（gltfpack 压过）和烘焙的光照贴图
 //   本地版（dist/index.html）：base64 塞进页面，双击就能开；
 //   发布版（dist/artifact.html）：单独的文件放在 dist/assets/，页面里边下边显示进度
-const ASSET_FILES = ['figures.glb', 'house.glb', 'house-ao.webp', 'house-light.webp', 'trees.glb', 'trees-ao.webp', 'props.glb', 'props-ao.webp', 'props-light.webp']
+const ASSET_FILES = ['figures.glb', 'house.glb', 'house-ao.webp', 'house-light.webp', 'trees.glb', 'trees-ao.webp', 'props.glb', 'props-ao.webp', 'props-light.webp', 'strands-c.webp', 'strands-n.webp', 'strands-m.webp']
   .filter((f) => fs.existsSync(path.join(root, 'assets', f)));
 const inlineList = ASSET_FILES.map((f) => { const b = fs.readFileSync(path.join(root, 'assets', f)); return `{name:'${f}',size:${b.length},b64:'${b.toString('base64')}'}`; });
 fs.writeFileSync(path.join(root, 'src/assets.gen.js'), `const ASSET_LIST = [${inlineList.join(',')}];\n`);

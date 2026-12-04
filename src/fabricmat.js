@@ -31,7 +31,8 @@ function addDetail(mat, kind, repeat = 8, k = 0.55, kn = 0.6) {
 // 壳层绒毛：返回一个 InstancedMesh，实例号就是第几层
 let FUR_TEX = null;
 const FUR_MESHES = []; // 省电模式按档位改每个绒毛网格画几层
-function furShells(geometry, baseMat, { layers = 6, length = 0.03, repeat = 60, droop = 0.35, tint = 1 } = {}) {
+function furShells(geometry, baseMat, { layers = 6, length = 0.03, repeat = 60, droop = 0.35, tint = 1, mask = null, shift = null } = {}) {
+  // mask：自定义遮罩（比如一根根的纤维）；shift：每往外一层，贴图坐标挪一点，纤维就顺着一个方向躺下去
   if (!FUR_TEX) FUR_TEX = TEX.furTexture(256);
   const m = new THREE.MeshStandardMaterial({ color: baseMat.color.clone().multiplyScalar(tint), map: baseMat.map, roughness: 1, metalness: 0 });
   // 烘焙过的物件：绒毛也贴同样的光照图，不然绒毛比底下的布暗一截
@@ -40,7 +41,8 @@ function furShells(geometry, baseMat, { layers = 6, length = 0.03, repeat = 60, 
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uFurLen = { value: length };
     sh.uniforms.uLayers = { value: layers };
-    sh.uniforms.uFur = { value: FUR_TEX };
+    sh.uniforms.uFur = { value: mask || FUR_TEX };
+    sh.uniforms.uFurShift = { value: shift || new THREE.Vector2(0, 0) };
     sh.uniforms.uFurRep = { value: repeat };
     sh.vertexShader = 'uniform float uFurLen; uniform float uLayers; varying float vShell;\n' + sh.vertexShader
       .replace('#include <begin_vertex>', `#include <begin_vertex>
@@ -48,13 +50,13 @@ function furShells(geometry, baseMat, { layers = 6, length = 0.03, repeat = 60, 
         transformed += normalize(objectNormal) * uFurLen * shellK;
         transformed.y -= uFurLen * ${droop.toFixed(2)} * shellK * shellK;
         vShell = shellK;`);
-    sh.fragmentShader = 'uniform sampler2D uFur; uniform float uFurRep; varying float vShell;\n' + sh.fragmentShader
+    sh.fragmentShader = 'uniform sampler2D uFur; uniform float uFurRep; uniform vec2 uFurShift; varying float vShell;\n' + sh.fragmentShader
       .replace('#include <map_fragment>', `#include <map_fragment>
-        float fn = textureLod(uFur, vMapUv * uFurRep, 0.0).r;
+        float fn = ${mask ? 'texture(uFur, (vMapUv + uFurShift * vShell) * uFurRep).r' : 'textureLod(uFur, vMapUv * uFurRep, 0.0).r'};
         if (fn < vShell * 0.92 + 0.06) discard;
         diffuseColor.rgb *= mix(0.72, 1.22, vShell);`);
   };
-  m.customProgramCacheKey = () => 'fur' + layers + droop;
+  m.customProgramCacheKey = () => 'fur' + layers + droop + (mask ? 'm' : '');
   const mesh = new THREE.InstancedMesh(geometry, m, layers);
   const I = new THREE.Matrix4();
   for (let i = 0; i < layers; i++) mesh.setMatrixAt(i, I);
@@ -130,24 +132,26 @@ function knitShells(mesh, { layers = 4, length = 0.012, fuzz = 0.35, keep = 0.12
 // 湖面材质：缎面起伏 + 一条竖向的月光带（带里是几道银线绣）
 function satinLakeMat(tex) {
   const m = new THREE.MeshPhysicalMaterial({
-    color: 0x16224a, map: tex.map, normalMap: tex.normalMap, roughness: 0.45, metalness: 0,
-    sheen: 0.6, sheenColor: new THREE.Color(0x4a64b0), sheenRoughness: 0.28,
-    specularIntensity: 0.1,
+    // 第九轮：照概念图，湖是一大块深藏青缎子，褶子大、褶尖上有亮光
+    color: 0x1c2c62, map: tex.map, normalMap: tex.normalMap, roughness: 0.32, metalness: 0,
+    sheen: 0.8, sheenColor: new THREE.Color(0x6a84d0), sheenRoughness: 0.3,
+    specularIntensity: 0.55, specularColor: new THREE.Color(0xa8b8ff),
   });
   m.normalScale.set(0.5, 0.5);
   const U = {
     uTime: { value: 0 }, uMoonW: { value: new THREE.Vector3() }, uCamW: { value: new THREE.Vector3() },
-    uMoonCol: { value: new THREE.Color(1.0, 0.9, 0.68) },
+    uMoonCol: { value: new THREE.Color(1.0, 0.74, 0.4) },
   };
   m.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, U);
     const rip = `uniform float uTime; varying vec3 vWPos;
       float rip(vec2 p){ float t = uTime;
-        return 0.03 * sin(p.x * 1.3 + p.y * 0.5 + t * 0.45) + 0.018 * sin(-p.x * 0.6 + p.y * 2.1 - t * 0.35)
-             + 0.008 * sin(p.x * 3.7 + p.y * 1.1 + t * 0.7); }\n`;
+        // 缎子的大褶：两道长波交叉，再加细一点的皱
+        return 0.065 * sin(p.x * 0.9 + p.y * 0.35 + t * 0.3) + 0.04 * sin(-p.x * 0.45 + p.y * 1.5 - t * 0.25)
+             + 0.015 * sin(p.x * 2.9 + p.y * 1.1 + t * 0.5) + 0.007 * sin(p.x * 5.3 - p.y * 3.1 + t * 0.8); }\n`;
     sh.vertexShader = rip + sh.vertexShader
       .replace('#include <beginnormal_vertex>', `float e = 0.03; float h0 = rip(position.xz) * clamp(position.y / 0.15, 0.0, 1.0);
-        vec3 objectNormal = normalize(vec3(-(rip(position.xz + vec2(e, 0.0)) - rip(position.xz)) / e * 0.8, 1.0, -(rip(position.xz + vec2(0.0, e)) - rip(position.xz)) / e * 0.8));`)
+        vec3 objectNormal = normalize(vec3(-(rip(position.xz + vec2(e, 0.0)) - rip(position.xz)) / e * 1.4, 1.0, -(rip(position.xz + vec2(0.0, e)) - rip(position.xz)) / e * 1.4));`)
       .replace('#include <begin_vertex>', '#include <begin_vertex>\n transformed.y += h0;')
       .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\n vWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
     sh.fragmentShader = `uniform vec3 uMoonW; uniform vec3 uCamW; uniform vec3 uMoonCol; uniform float uTime; varying vec3 vWPos;
@@ -168,16 +172,19 @@ function satinLakeMat(tex) {
           float rw = w * (0.35 + 0.95 * h11(row + 11.0));
           float rs = (h11(row + 5.0) - 0.5) * w * 0.6;
           float inRow = 1.0 - smoothstep(rw * 0.45, rw, abs(side - rs));
-          float line = smoothstep(0.14, 0.0, abs(fract(t) - 0.5) - 0.035);
-          float dash = step(0.28, fract((side - rs) * 1.7 + h11(row + 3.0)));
+          float line = smoothstep(0.22, 0.0, abs(fract(t) - 0.5) - 0.05);
+          float dash = 0.55 + 0.45 * step(0.2, fract((side - rs) * 0.9 + h11(row + 3.0))); // 第九轮：不再是一段段银线，而是一道道暖色的碎光
           float bright = pow(k, 1.4) * (1.0 - smoothstep(0.93, 1.0, k)) * smoothstep(0.1, 0.4, k);
           float shimmer = 0.8 + 0.2 * sin(uTime * 1.3 + row * 1.7);
           float thread = line * dash * inRow * bright * shimmer;
           float glow = exp(-pow((side - rs * 0.5) / (w * 0.6), 2.0)) * bright * (0.4 + 0.6 * h11(row + 9.0));
-          totalEmissiveRadiance += uMoonCol * (glow * 0.1 + thread * 1.8);
+          totalEmissiveRadiance += uMoonCol * (glow * 0.3 + thread * 0.3);
+          // 缎子褶尖上的冷色亮光（概念图里整片湖都是一道道发亮的褶子）：法线比平面更朝后上方翘的地方亮
+          float crest = smoothstep(0.986, 0.999, dot(normal, normalize(vec3(0.0, 0.97, 0.24))));
+          totalEmissiveRadiance += vec3(0.32, 0.42, 0.78) * crest * 0.35;
         }`);
   };
-  m.customProgramCacheKey = () => 'satin-lake-3';
+  m.customProgramCacheKey = () => 'satin-lake-4';
   m.userData.U = U;
   return m;
 }
@@ -279,6 +286,14 @@ async function bakedTexture(name, srgb) {
     return t;
   } catch (e) { console.warn(name + ' 解码失败', e); return null; }
 }
+// 平铺用的贴图（第一套 UV，可重复）：离线画好的毛线纤维
+async function tileTexture(name, srgb, aniso = 8) {
+  const t = await bakedTexture(name, srgb);
+  if (!t) return null;
+  t.channel = 0; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = aniso; t.needsUpdate = true;
+  return t;
+}
+let STRANDS = null; // { map, normalMap, mask }：茅草屋顶和头发的纤维
 // 把烘焙好的环境光遮蔽和暖光贴到材质上；月光仍是实时的，遮蔽也压一点到月光上（缝隙里不会被月光照亮）
 function bakedMat(m, B, { lmK = 2.4, aoK = 1, aoDirect = 0.55 } = {}) {
   if (!B) return m;
@@ -319,6 +334,8 @@ async function loadFigures() {
   FIGS = await parseGLB('figures.glb');
   HOUSE = await parseGLB('house.glb');
   if (HOUSE) HOUSE.bake = { ao: await bakedTexture('house-ao.webp', false), light: await bakedTexture('house-light.webp', true) };
+  { const [map, normalMap, mask] = await Promise.all([tileTexture('strands-c.webp', true), tileTexture('strands-n.webp', false), tileTexture('strands-m.webp', false, 4)]);
+    if (map && normalMap && mask) STRANDS = { map, normalMap, mask }; }
   TREES = await parseGLB('trees.glb');
   if (TREES) TREES.bake = { ao: await bakedTexture('trees-ao.webp', false) };
   PROPS = await parseGLB('props.glb');

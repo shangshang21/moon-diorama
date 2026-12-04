@@ -60,7 +60,7 @@ function buildProps(ctx) {
     stem: fabricMat(S('linen', { color: 0x4e7a2c, dark: 0x24401a, period: 4, seed: 39, size: 128, repeat: 1, fuzz: 0 }), { sheen: 0.3 }),
     wood: fabricMat(S('knit', { color: 0x8a5a34, dark: 0x45281a, period: 10, seed: 31, size: 256, repeat: 1 }), { sheen: 0.5, sheenColor: 0xffc890, detail: 'knit', detailRep: 1.4 }),
     woodDark: fabricMat(S('knit', { color: 0x6a4228, dark: 0x2e1a0e, period: 9, seed: 53, size: 256, repeat: 1 }), { sheen: 0.5, sheenColor: 0xffc890, detail: 'knit', detailRep: 1.4 }),
-    rock: fabricMat(S('knit', { color: 0x8c8880, dark: 0x45423c, period: 10, seed: 40, size: 256, repeat: 3 }), { sheen: 0.15, sheenColor: 0xc0c4d0, detail: 'knit', detailRep: 1.5, detailK: 0.6 }),
+    rock: fabricMat(S('knit', { color: 0x8c93a0, dark: 0x464c58, period: 10, seed: 40, size: 256, repeat: 3 }), { sheen: 0.3, sheenColor: 0xc8d0e0, detail: 'knit', detailRep: 1.5, detailK: 0.6 }), // 第九轮：冷一点的蓝灰，像概念图
   } : null;
   if (PM) for (const m of Object.values(PM)) bakedMat(m, PB);
   // 从 props.glb 取一个节点：换材质、开阴影，返回克隆
@@ -78,8 +78,8 @@ function buildProps(ctx) {
     const g = new THREE.Group();
     gardenNode.position.set(0, 0, 0); gardenNode.rotation.set(0, 0, 0);
     g.add(gardenNode);
-    g.scale.setScalar(1.05);
-    place(g, -3.05, 1.05, 0.28, 0.03);
+    g.scale.setScalar(1.45);
+    place(g, -4.5, -0.4, 0.47, 0.03);
     g.updateMatrixWorld(true);
     const furry = []; gardenNode.traverse((o) => { if (o.isMesh && !o.isInstancedMesh && (o.material === PM.cabbage || o.material === PM.soilRow)) furry.push(o); });
     for (const o of furry) furOn(o, { length: o.material === PM.cabbage ? 0.012 : 0.018, repeat: 0.8, layers: 3 });
@@ -152,9 +152,10 @@ function buildProps(ctx) {
   // ---------- 木栈桥：布包的木条，柱子上缝 X ----------
   const dockNode = takeProp('dock');
   if (dockNode) {
-    const s0 = V3(0.95, 0, -0.55), s1 = V3(3.05, 0, -1.05);
+    // 第九轮照概念图：栈桥长一点、宽一点，从小路右边的岸上伸进湖里
+    const s0 = V3(0.7, 0, -1.1), s1 = V3(3.68, 0, -2.72);
     const dir = s1.clone().sub(s0).normalize();
-    dockNode.position.set(s0.x, LAKE_Y + 0.17, s0.z);
+    dockNode.position.set(s0.x, LAKE_Y + 0.17, s0.z); dockNode.scale.setScalar(1.55);
     dockNode.rotation.set(0, -Math.atan2(dir.z, dir.x), 0);
     root.add(dockNode);
     glbSeams(stitches, dockNode, { spacing: 0.05, dash: 0.03 });
@@ -236,7 +237,7 @@ function buildProps(ctx) {
     let placed = 0;
     for (let i = 0; i < 1200 && placed < N; i++) {
       const x = (TEX.hash2(i, 1, 70) - 0.5) * 2 * GA * 0.9, z = (TEX.hash2(i, 2, 70) - 0.5) * 2 * GB * 0.9;
-      const r = Math.hypot(x / GA, z / GB);
+      const r = islandR(x, z);
       if (r > 0.9 || TEX.lakeMask(x, z) > 0.15) continue;
       // 前景（z 大）多放
       if (TEX.hash2(i, 3, 70) > 0.25 + (z / GB) * 0.6) continue;
@@ -263,19 +264,20 @@ function buildProps(ctx) {
     const add = stoneGeos.length
       ? (x, z, s, ry) => {
         const k = Math.floor(TEX.hash2(Math.round(x * 10), Math.round(z * 10), 61) * stoneGeos.length), sg = stoneGeos[k];
-        const M = M4(V3(x, groundY(x, z) - s * 0.12, z), [0, ry, 0], [s * 5, s * 5, s * 5]);
+        // 第九轮：石头堆高一点（原来像一块块扁饼），针脚稀一点
+        const M = M4(V3(x, groundY(x, z) - s * 0.12, z), [0, ry, 0], [s * 5, s * 8, s * 5]);
         rocks.push({ geo: sg.geo, matrix: M });
         const tmp = new THREE.Object3D(); tmp.userData.seams = sg.node.userData.seams; tmp.matrixAutoUpdate = false; tmp.matrix.copy(M); tmp.matrixWorld.copy(M);
         tmp.updateMatrixWorld = () => {};
-        glbSeams(stitches, tmp, { spacing: 0.07, dash: 0.034 });
+        glbSeams(stitches, tmp, { spacing: 0.11, dash: 0.03 });
       }
       : (x, z, s, ry) => rocks.push({ geo: tuftGeo, matrix: M4(V3(x, groundY(x, z) + s * 0.25, z), [0, ry, 0], [s * 1.3, s * 0.72, s]) });
     for (let i = 0; i < 9; i++) {
       const a = 2.2 + i * 0.27, { cx, cz, rx, rz } = TEX.LAKE;
       const x = cx + Math.cos(a) * rx * 0.97, z = cz + Math.sin(a) * rz * 0.97;
-      if (Math.hypot(x / GA, z / GB) < 0.93) add(x, z, 0.14 + TEX.hash2(i, 2, 3) * 0.12, i);
+      if (islandR(x, z) < 0.93) add(x, z, 0.14 + TEX.hash2(i, 2, 3) * 0.12, i);
     }
-    [[1.6, 1.6, 0.26], [1.95, 1.8, 0.16], [-1.6, 3.0, 0.24], [3.0, 3.2, 0.22], [-0.95, 3.35, 0.16], [0.95, 3.1, 0.2], [-4.4, 1.9, 0.2], [2.6, 2.2, 0.14]].forEach(([x, z, s], i) => add(x, z, s, i * 1.3));
+    [[0.9, 0.9, 0.26], [1.3, 1.15, 0.16], [-3.4, 2.7, 0.24], [3.4, 3.7, 0.22], [0.2, 3.7, 0.16], [2.5, 3.0, 0.2], [-5.3, 1.9, 0.2], [2.9, 1.6, 0.14]].forEach(([x, z, s], i) => add(x, z, s, i * 1.3));
     const m = merged(rocks, stoneGeos.length ? PM.rock : mats.rock);
     furOn(m, { length: 0.012, repeat: 0.5 });
   }
@@ -433,7 +435,7 @@ function buildProps(ctx) {
       girlHair: fabricMat(S('knit', { color: 0x8a5634, dark: 0x40240e, period: 7, seed: 74, size: 128, repeat: 3 }), { sheen: 0.5, sheenColor: 0xffb070, detail: 'knots', detailRep: 1 }),
       // 第八轮：男孩头发分深浅，底下一层深棕
       hairLight: fabricMat(S('knit', { color: 0x8c5a36, dark: 0x3a2212, period: 7, seed: 77, size: 128, repeat: 3 }), { sheen: 0.6, sheenColor: 0xffc080, detail: 'knots', detailRep: 1 }),
-      hairDark: fabricMat(S('knit', { color: 0x2e1c10, dark: 0x120a04, period: 7, seed: 78, size: 128, repeat: 3 }), { sheen: 0.3, detail: 'knots', detailRep: 1 }),
+      hairDark: fabricMat(S('knit', { color: 0x40281a, dark: 0x1c1008, period: 7, seed: 78, size: 128, repeat: 3 }), { sheen: 0.3, detail: 'knots', detailRep: 1 }),
       eye: mats.black, nose: mats.black, cheek: mats.cheek, button: mats.beanie, dog: mats.dog, dogBrown: mats.dogBrown,
     };
     // 哪些布料加毛线壳层：长度是往外鼓的最大距离（小人约 0.7 高），fuzz 是散纤维多少
@@ -562,19 +564,19 @@ function buildProps(ctx) {
     l.add(mesh(new THREE.CylinderGeometry(GR + 0.01, GR + 0.014, 0.018, 6), mats.iron, 0, -GH / 2 - 0.008, 0));
     lamp.userData.l = l;
   }
-  const girlLight = new THREE.PointLight(0xff9a3c, 2.8, 3.6, 1.3); // 第七轮：灯笼照得更远，两个人的后背都染上暖色
+  const girlLight = new THREE.PointLight(0xff9a3c, 2.8, 4.6, 1.3); // 第七轮：灯笼照得更远，两个人的后背都染上暖色
   lamp.add(girlLight);
   girlLight.position.y = -0.135;
   // 脚底一块柔和的接触阴影，让人和狗踩在地上
   const blobTex = (() => { const c = TEX.makeCanvas(64, 64), x = c.getContext('2d'); const g = x.createRadialGradient(32, 32, 2, 32, 32, 31); g.addColorStop(0, 'rgba(0,0,0,0.55)'); g.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = g; x.fillRect(0, 0, 64, 64); const t = new THREE.CanvasTexture(c); return t; })();
   const blob = (w, d) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: blobTex, transparent: true, depthWrite: false })); m.renderOrder = 1; return m; };
-  const pairBlob = blob(0.9, 0.55), dogBlob = blob(0.42, 0.55);
+  const pairBlob = blob(1.3, 0.8), dogBlob = blob(0.6, 0.8);
   root.add(pairBlob, dogBlob);
   const pair = new THREE.Group();
   const SPREAD = GF ? 0.22 : 0.15; // 布偶小人身子宽，两人站开一点
   boy.g.position.x = SPREAD; girl.g.position.x = -SPREAD;
   pair.add(boy.g, girl.g);
-  pair.scale.setScalar(1.8);
+  pair.scale.setScalar(2.6); // 第九轮：照概念图放大（概念图里两个人差不多有门的两倍高）
   root.add(pair);
 
   // 小狗：米白布偶，背上一大块棕斑、一只眼睛一圈棕，耳朵下垂，尾巴翘起来；
@@ -639,14 +641,14 @@ function buildProps(ctx) {
       else if (n.startsWith('leg')) dparts['leg' + (c.position.x > 0 ? 1 : -1) + (c.position.z > 0 ? 1 : -1)] = c;
     }
   }
-  dog.scale.setScalar(1.75);
+  dog.scale.setScalar(2.5);
   root.add(dog);
 
   // ---- 沿小路走：从前沿走到门口，停一下转身，再走回来 ----
   const pathCurve = new THREE.CatmullRomCurve3(TEX.PATH_PTS.map(([x, z]) => V3(x, 0, z)));
   const PL = pathCurve.getLength();
-  const SPEED = 0.16;
-  const U0 = 0.12, U1 = 0.86; // 走到的范围（不走出底座、不撞门）
+  const SPEED = 0.21;
+  const U0 = 0.12, U1 = 0.8; // 走到的范围（不走出底座、不撞门）
   const span = (U1 - U0) * PL / SPEED; // 单程秒数
   const TURN = 2.2;
   function walkState(t) {
@@ -689,13 +691,13 @@ function buildProps(ctx) {
     lamp.userData.l.rotation.z = Math.sin(t * 1.7) * 0.25; lamp.userData.l.rotation.x = Math.sin(t * 1.3 + 1) * 0.15;
     girlLight.intensity = 2.8 * (1 + 0.06 * Math.sin(t * 9.1) + 0.04 * Math.sin(t * 14.3));
     // 小狗跟在后面一点、偏一侧
-    const du = (0.75 / PL) * (st.moving ? st.dir : (st.dir > 0 ? 1 : -1) * (1 - 2 * st.turn));
+    const du = (1.05 / PL) * (st.moving ? st.dir : (st.dir > 0 ? 1 : -1) * (1 - 2 * st.turn));
     const dp = posOn(st.u - du);
     const sideV = V3(Math.cos(yaw), 0, -Math.sin(yaw));
-    dog.position.copy(dp).addScaledVector(sideV, 0.42 + 0.12 * Math.sin(t * 0.4));
+    dog.position.copy(dp).addScaledVector(sideV, 0.6 + 0.15 * Math.sin(t * 0.4));
     dog.position.y = groundY(dog.position.x, dog.position.z) + 0.02 + (st.moving ? Math.abs(Math.sin(t * 9)) * 0.02 : 0);
     { const db = Math.abs(Math.sin(t * 9)), dq = st.moving ? (1 - db) * 0.05 : 0.008 * Math.sin(t * 2.6);
-      dog.scale.set(1.75 * (1 + dq * 0.5), 1.75 * (1 - dq), 1.75 * (1 + dq * 0.3)); }
+      dog.scale.set(2.5 * (1 + dq * 0.5), 2.5 * (1 - dq), 2.5 * (1 + dq * 0.3)); }
     const look = pair.position.clone().sub(dog.position);
     dog.rotation.y = Math.atan2(look.x, look.z);
     dparts.tail.rotation.z = Math.sin(t * 14) * 0.55;
