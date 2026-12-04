@@ -2,3 +2,7 @@
 node_modules/
 tools/logs/*.log
 tools/logs/*.last.txt
+src/assets.gen.js
+dist/assets/
+assets/raw/
+__pycache__/

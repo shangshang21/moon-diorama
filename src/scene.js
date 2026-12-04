@@ -153,6 +153,10 @@ function buildScene({ mobile }) {
       if (s.center) {
         const c = s.center.clone().applyMatrix4(obj.matrixWorld);
         stitches.along(pts, (p) => p.clone().sub(c).normalize(), s.spacing, s.dash, 0.005, s.closed);
+      } else if (s.N) {
+        // 逐点法线（Blender 量好的）：取离采样点最近的那个点的法线
+        const NN = s.N.map((n) => n.clone().applyMatrix3(nm).normalize());
+        stitches.along(pts, (p) => { let bi = 0, bd = 1e9; for (let i = 0; i < pts.length; i++) { const d = pts[i].distanceToSquared(p); if (d < bd) { bd = d; bi = i; } } return NN[bi]; }, s.spacing, s.dash, 0.004, s.closed);
       } else {
         const n = s.n.clone().applyMatrix3(nm).normalize();
         stitches.along(pts, () => n, s.spacing, s.dash, 0.004, s.closed);
@@ -330,6 +334,60 @@ function buildScene({ mobile }) {
   {
     const house = new THREE.Group();
     const W = 1.7, D = 1.35, H = 1.05, rise = 0.68;
+    let chimLocal = new THREE.Vector3(-W * 0.27, H + rise * 0.78 + 0.42, -0.22);
+    if (HOUSE) {
+      // 第八轮：Blender 建模 + 烘焙光照的房子（tools/blender/house.py）。几何、第二套 UV、两张光照贴图都从那边来，
+      // 网页里按材质名换成布料材质，再贴上烘焙的环境光遮蔽和窗户暖光；月光、阴影、绒毛、针脚照旧实时
+      const B = HOUSE.bake;
+      const knit = (o, f) => fabricMat(S('knit', o), f);
+      const HM = {
+        felt: knit({ color: 0xf3ede2, dark: 0xb8a88e, period: 7, seed: 91, size: 256, repeat: 1 }, { sheen: 0.6, sheenColor: 0xfff2d8, detail: 'felt', detailRep: 1.4, detailK: 0.4, detailN: 0.8 }),
+        core: fabricMat(S('linen', { color: 0xa8977a, dark: 0x5e503c, period: 5, seed: 92, size: 128, repeat: 1 }), { sheen: 0.3 }),
+        thatch: knit({ color: 0x9a6034, dark: 0x3e2210, period: 6, seed: 81, size: 128, repeat: 1 }, { sheen: 0.7, sheenColor: 0xffc080, detail: 'knots', detailRep: 0.7 }),
+        thatch2: knit({ color: 0x86502c, dark: 0x301a0a, period: 6, seed: 82, size: 128, repeat: 1 }, { sheen: 0.7, sheenColor: 0xffc080, detail: 'knots', detailRep: 0.7 }),
+        roofBase: knit({ color: 0x6e3e1e, dark: 0x2e170a, period: 8, seed: 3, size: 128, repeat: 2 }, { sheen: 0.5, sheenColor: 0xffc890 }),
+        stone: fabricMat(F.stone, { sheen: 0.5, detail: 'knit', detailRep: 1.2 }),
+        stone2: knit({ color: 0x847e74, dark: 0x45413a, period: 12, seed: 93, size: 256, repeat: 1 }, { sheen: 0.5, detail: 'knit', detailRep: 1.2 }),
+        wood: fabricMat(F.door, { sheen: 0.6, sheenColor: 0xffb070, detail: 'knit', detailRep: 1.2 }),
+        woodDark: knit({ color: 0x55361e, dark: 0x24140a, period: 10, seed: 94, size: 256, repeat: 1 }, { sheen: 0.6, sheenColor: 0xffb070, detail: 'knit', detailRep: 1.2 }),
+        metal: new THREE.MeshStandardMaterial({ color: 0xd8b060, roughness: 0.4, metalness: 0.6 }),
+        stem: knit({ color: 0x4e7a2c, dark: 0x1e3a10, period: 5, seed: 83, size: 64, repeat: 1 }, { sheen: 0.5, sheenColor: 0xc0e090 }),
+        leaf: fabricMat(S('linen', { color: 0x5f9a38, dark: 0x2f5a1a, period: 4, seed: 84, size: 128, repeat: 1 }), { sheen: 0.6, sheenColor: 0xd0f0a0, detail: 'felt', detailRep: 1 }),
+        petal: fabricMat(S('linen', { color: 0xf6f2e6, dark: 0xcfc6b0, period: 4, seed: 85, size: 128, repeat: 1, fuzz: 0 }), { sheen: 0.6, detail: 'felt', detailRep: 1 }),
+        flowerCtr: new THREE.MeshStandardMaterial({ color: 0xe8b830, roughness: 0.8 }),
+      };
+      HM.felt.vertexColors = true;
+      // 窗玻璃：中间亮、往边上发橙，自己发光（不贴烘焙图）
+      const gc = TEX.makeCanvas(64, 64), gx = gc.getContext('2d'), gg = gx.createRadialGradient(32, 30, 2, 32, 32, 40);
+      gg.addColorStop(0, '#fff4c8'); gg.addColorStop(0.55, '#ffc062'); gg.addColorStop(1, '#e07a26');
+      gx.fillStyle = gg; gx.fillRect(0, 0, 64, 64);
+      const gtex = TEX.toTexture(gc, {});
+      HM.glass = new THREE.MeshStandardMaterial({ map: gtex, emissiveMap: gtex, emissive: new THREE.Color(0xffb35a), emissiveIntensity: 3.4, roughness: 0.6 });
+      for (const [k, m] of Object.entries(HM)) if (k !== 'glass') bakedMat(m, B, { lmK: k === 'felt' || k === 'core' ? 1.0 : 0.9 });
+      const hs = HOUSE.scene;
+      const furry = [];
+      hs.traverse((o) => {
+        if (!o.isMesh) return;
+        const nm = o.material && o.material.name;
+        if (HM[nm]) o.material = HM[nm];
+        o.castShadow = nm !== 'glass' && nm !== 'petal' && nm !== 'flowerCtr'; o.receiveShadow = nm !== 'glass';
+        if (nm === 'thatch' || nm === 'thatch2' || nm === 'roofBase') furry.push(o);
+      });
+      house.add(hs);
+      house.updateMatrixWorld(true);
+      for (const o of furry) furOn(o, { length: o.material.name === 'roofBase' ? 0.02 : 0.024, repeat: 1.2, layers: 3 });
+      const node = hs.getObjectByName('house') || hs;
+      try { const c = JSON.parse(node.userData.chimney); chimLocal = new THREE.Vector3(c[0], c[1], c[2]); } catch (e) { /* 用默认烟囱位置 */ }
+      // 针脚：Blender 里量好的折线（石块一圈、稻草排、屋檐、门窗框）
+      let lines = [];
+      try { lines = JSON.parse(node.userData.seams); } catch (e) { /* 没有针脚数据 */ }
+      for (const ln of lines) {
+        const p = ln.p, P = [];
+        for (let i = 0; i + 5 < p.length; i += 6) P.push(new THREE.Vector3(p[i], p[i + 1], p[i + 2]));
+        local.push({ pts: P, n: new THREE.Vector3(p[3], p[4], p[5]), spacing: ln.c ? 0.05 : 0.07, dash: ln.c ? 0.03 : 0.045, closed: !!ln.c });
+      }
+    }
+    if (!HOUSE) {
     const wallMat = fabricMat(F.wall, { sheen: 0.6, sheenColor: 0xfff2d8, detail: 'cotton', detailRep: 3, detailK: 0.3, detailN: 0.5 });
     const body = new THREE.Mesh(puffyBox(W, H, D, 0.16, 16, 0.075), wallMat);
     body.position.y = H / 2;
@@ -507,7 +565,8 @@ function buildScene({ mobile }) {
     }
     for (const sz of [-1, 1]) localStitch([new THREE.Vector3(-W / 2 + 0.12, H - 0.03, sz * (D / 2 + 0.01)), new THREE.Vector3(0, H - 0.03, sz * (D / 2 + 0.01)), new THREE.Vector3(W / 2 - 0.12, H - 0.03, sz * (D / 2 + 0.01))], new THREE.Vector3(0, 0.4, sz).normalize(), 0.09, 0.055);
     shadowAll(house);
-    const glow = new THREE.PointLight(0xffa548, 5.0, 7, 1.4);
+    } // 程序化房子（glb 载入失败时的退路）结束
+    const glow = new THREE.PointLight(0xffa548, HOUSE ? 2.6 : 5.0, 7, 1.4); // 烘焙版：墙上的暖光大半已经烘进贴图了
     glow.position.set(0.0, 0.7, D / 2 + 1.0);
     house.add(glow); warmLights.push(glow);
     house.scale.setScalar(1.3);
@@ -516,7 +575,7 @@ function buildScene({ mobile }) {
 
     // 烟：两缕卷曲的毛线从烟囱里冒出来，越往上越细，轻轻摆
     house.updateMatrixWorld(true);
-    const chimWorld = new THREE.Vector3(-W * 0.27, H + rise * 0.78 + 0.42, -0.22).applyMatrix4(house.matrixWorld);
+    const chimWorld = chimLocal.clone().applyMatrix4(house.matrixWorld);
     const yarnMat = fabricMat(F.wool, { color: 0xd8d4cc, sheen: 0.8, sheenColor: 0xffffff, detail: 'felt', detailRep: 1.5, emissive: 0x24242c });
     const smoke = new THREE.Group(); smoke.position.copy(chimWorld); root.add(smoke);
     const strands = [];
@@ -613,9 +672,45 @@ function buildScene({ mobile }) {
     flush(tree);
     return tree;
   }
-  makeTree(0.55, -2.55, 1.35, 1, mobile ? 26 : 34, [0, 1, 2, 4]);
-  makeTree(-4.75, -0.9, 1.1, 2, mobile ? 22 : 28, [2, 3, 1]);
-  makeTree(4.2, 2.0, 1.15, 3, mobile ? 22 : 28, [0, 4, 2, 1]);
+  // 第八轮：Blender 做的树（tools/blender/trees.py）：大布团积云树冠 + 粗毛线树干，烘了环境光遮蔽；载入失败用上面的程序化树
+  function bakedTree(name, x, z, scale, rotY) {
+    const src = TREES.scene.getObjectByName(name);
+    if (!src) return false;
+    const tree = new THREE.Group();
+    const node = src.clone(true);
+    node.position.set(0, 0, 0);
+    tree.add(node);
+    node.traverse((o) => {
+      if (!o.isMesh) return;
+      const nm = o.material.name;
+      o.material = TREE_MATS[nm] || TREE_MATS.moss;
+      o.castShadow = true; o.receiveShadow = true;
+    });
+    tree.scale.setScalar(scale);
+    place(tree, x, z, rotY);
+    tree.updateMatrixWorld(true);
+    const leafy = []; node.traverse((o) => { if (o.isMesh && !o.isInstancedMesh && o.material !== TREE_MATS.bark) leafy.push(o); });
+    for (const o of leafy) furOn(o, { length: 0.032, repeat: 1.8, droop: 0.4, layers: mobile ? 4 : 6 });
+    let lines = [];
+    try { lines = JSON.parse(node.userData.seams || src.userData.seams); } catch (e) { /* 没有针脚 */ }
+    for (const ln of lines) {
+      const p = ln.p, P = [], N = [];
+      for (let i = 0; i + 5 < p.length; i += 6) { P.push(new THREE.Vector3(p[i], p[i + 1], p[i + 2])); N.push(new THREE.Vector3(p[i + 3], p[i + 4], p[i + 5])); }
+      local.push({ pts: P, N, spacing: ln.c ? 0.06 : 0.08, dash: ln.c ? 0.036 : 0.05, closed: !!ln.c });
+    }
+    flush(tree);
+    return true;
+  }
+  let TREE_MATS = null;
+  if (TREES) {
+    const B = TREES.bake;
+    const mk = (f, i) => bakedMat(fabricMat(f, { sheen: 0.25, sheenColor: 0xd8f0a0, rough: 1, detail: 'knots', detailRep: 1.6, detailK: 0.75, detailN: 1.4, color: [0xffffff, 0xffffff, 0xffffff, 0xf0f0e0, 0xffffff][i] }), B, { aoK: 1, aoDirect: 0.6 });
+    TREE_MATS = { gingham: mk(F.gingham, 0), tweed: mk(F.tweed, 1), moss: mk(F.moss, 2), plaid: mk(F.plaid, 3), lime: mk(F.lime, 4),
+      bark: bakedMat(fabricMat(F.bark, { sheen: 0.6, sheenColor: 0xffb880, detail: 'knit', detailRep: 1.5 }), B, { aoK: 1, aoDirect: 0.5 }) };
+  }
+  if (!(TREES && bakedTree('treeA', 0.55, -2.55, 1.35, 1))) makeTree(0.55, -2.55, 1.35, 1, mobile ? 26 : 34, [0, 1, 2, 4]);
+  if (!(TREES && bakedTree('treeB', -4.75, -0.9, 1.1, 2))) makeTree(-4.75, -0.9, 1.1, 2, mobile ? 22 : 28, [2, 3, 1]);
+  if (!(TREES && bakedTree('treeC', 4.2, 2.0, 1.15, 3))) makeTree(4.2, 2.0, 1.15, 3, mobile ? 22 : 28, [0, 4, 2, 1]);
 
   // ---- 灌木与石头 ----
   const bushMats = [leafMats[2], leafMats[1], leafMats[0]];
@@ -631,7 +726,36 @@ function buildScene({ mobile }) {
   bush(-1.05, -0.55, 1, 0); bush(-3.9, -0.4, 1.1, 1); bush(-1.75, 2.35, 0.85, 2); bush(-3.8, 2.6, 1.0, 2); bush(2.4, 3.2, 0.9, 0); bush(-0.9, 3.9, 0.8, 1);
   // ---- 灯笼：弯钩灯柱 + 挂灯 ----
   const ironMat = fabricMat(F.iron, { sheen: 0.3, rough: 0.75 });
+  let lampPM = null; // 摆件材质（buildProps 之前先建一份给路灯用）
+  function bakedLantern(x, z, ry, k) {
+    const ps = PROPS && PROPS.scene.getObjectByName('lampPost'), ls = PROPS && PROPS.scene.getObjectByName('lampLantern');
+    if (!ps || !ls) return false;
+    const B = PROPS.bake;
+    if (!lampPM) lampPM = {
+      wood: bakedMat(fabricMat(S('knit', { color: 0x8a5a34, dark: 0x45281a, period: 10, seed: 31, size: 256, repeat: 1 }), { sheen: 0.5, sheenColor: 0xffc890, detail: 'knit', detailRep: 1.4 }), B, { lmK: 1.6 }),
+      woodDark: bakedMat(fabricMat(S('knit', { color: 0x6a4228, dark: 0x2e1a0e, period: 9, seed: 53, size: 256, repeat: 1 }), { sheen: 0.5, sheenColor: 0xffc890, detail: 'knit', detailRep: 1.4 }), B, { lmK: 1.6 }),
+      iron: bakedMat(fabricMat(F.iron, { sheen: 0.3, rough: 0.75 }), B, { lmK: 1.6 }),
+    };
+    const g = new THREE.Group();
+    const post = ps.clone(true), lan = ls.clone(true);
+    const glassMat = new THREE.MeshStandardMaterial({ color: 0xffd38a, emissive: new THREE.Color(0xffa040), emissiveIntensity: 6, roughness: 0.3 });
+    for (const n of [post, lan]) n.traverse((o) => { if (o.isMesh) { const nm = o.material.name; o.material = nm === 'glass' ? glassMat : (lampPM[nm] || lampPM.wood); o.castShadow = nm !== 'glass'; o.receiveShadow = true; } });
+    g.add(post, lan);
+    const light = new THREE.PointLight(0xffa040, 3.2 * k, 5.5, 1.4); // 灯柱上的暖光已经烘进去了，实时这盏小一点，只管闪
+    light.position.set(0.33, 0.78, 0);
+    g.add(light); warmLights.push(light);
+    place(g, x, z, ry);
+    glbSeams(stitches, post, { spacing: 0.06, dash: 0.036 });
+    const ph = x * 3.1;
+    updaters.push((t) => {
+      const f = 1 + 0.06 * Math.sin(t * 7.3 + ph) + 0.04 * Math.sin(t * 13.1 + 1 + ph);
+      light.intensity = 3.2 * k * f; glassMat.emissiveIntensity = 6 * f;
+      lan.rotation.z = Math.sin(t * 0.9 + ph) * 0.04;
+    });
+    return true;
+  }
   function makeLantern(x, z, ry, k = 1) {
+    if (bakedLantern(x, z, ry, k)) return;
     const g = new THREE.Group();
     const postPts = [new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 0.7, 0), new THREE.Vector3(0.02, 1.05, 0), new THREE.Vector3(0.14, 1.2, 0), new THREE.Vector3(0.3, 1.13, 0), new THREE.Vector3(0.33, 1.02, 0)];
     g.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(postPts), 40, 0.05, 10, false), fabricMat(F.bark, { sheen: 0.6, sheenColor: 0xffb880, detail: 'knit', detailRep: 1 })));

@@ -34,6 +34,9 @@ const FUR_MESHES = []; // 省电模式按档位改每个绒毛网格画几层
 function furShells(geometry, baseMat, { layers = 6, length = 0.03, repeat = 60, droop = 0.35, tint = 1 } = {}) {
   if (!FUR_TEX) FUR_TEX = TEX.furTexture(256);
   const m = new THREE.MeshStandardMaterial({ color: baseMat.color.clone().multiplyScalar(tint), map: baseMat.map, roughness: 1, metalness: 0 });
+  // 烘焙过的物件：绒毛也贴同样的光照图，不然绒毛比底下的布暗一截
+  if (baseMat.lightMap) { m.lightMap = baseMat.lightMap; m.lightMapIntensity = baseMat.lightMapIntensity; }
+  if (baseMat.aoMap) { m.aoMap = baseMat.aoMap; m.aoMapIntensity = baseMat.aoMapIntensity; }
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uFurLen = { value: length };
     sh.uniforms.uLayers = { value: layers };
@@ -184,6 +187,7 @@ function mergeGeos(list) {
   let nv = 0, ni = 0;
   for (const { geo } of list) { nv += geo.attributes.position.count; ni += geo.index ? geo.index.count : geo.attributes.position.count; }
   const pos = new Float32Array(nv * 3), nor = new Float32Array(nv * 3), uv = new Float32Array(nv * 2), idx = new Uint32Array(ni);
+  const hasUv1 = list.every(({ geo }) => geo.attributes.uv1), uv1 = hasUv1 ? new Float32Array(nv * 2) : null; // 烘焙用的第二套 UV
   let ov = 0, oi = 0;
   const v = new THREE.Vector3(), nm = new THREE.Matrix3();
   for (const { geo, matrix } of list) {
@@ -193,6 +197,7 @@ function mergeGeos(list) {
       v.fromBufferAttribute(p, i).applyMatrix4(matrix); pos.set([v.x, v.y, v.z], (ov + i) * 3);
       v.fromBufferAttribute(n, i).applyMatrix3(nm).normalize(); nor.set([v.x, v.y, v.z], (ov + i) * 3);
       uv[(ov + i) * 2] = t.getX(i); uv[(ov + i) * 2 + 1] = t.getY(i);
+      if (uv1) { const t1 = geo.attributes.uv1; uv1[(ov + i) * 2] = t1.getX(i); uv1[(ov + i) * 2 + 1] = t1.getY(i); }
     }
     if (geo.index) for (let i = 0; i < geo.index.count; i++) idx[oi++] = geo.index.getX(i) + ov;
     else for (let i = 0; i < p.count; i++) idx[oi++] = i + ov;
@@ -202,6 +207,7 @@ function mergeGeos(list) {
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   g.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
   g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  if (uv1) g.setAttribute('uv1', new THREE.BufferAttribute(uv1, 2));
   g.setIndex(new THREE.BufferAttribute(idx, 1));
   return g;
 }
@@ -226,13 +232,96 @@ async function loadDetails(srcs) {
   return out;
 }
 
-// Blender 做的布偶小人：页面里内嵌的 glb，开场前解析好；失败就用程序化小人兜底
-let FIGS = null;
-async function loadFigures() {
-  if (typeof FIGURES_GLB === 'undefined' || !FIGURES_GLB || new URLSearchParams(location.search).has('procfig')) return null;
+// ---- 资源：本地版塞在页面里（base64），发布版一个个文件下载，边下边报进度 ----
+const ASSETS = {};
+async function loadAssets(onProgress) {
+  const list = typeof ASSET_LIST !== 'undefined' ? ASSET_LIST : [];
+  const total = list.reduce((a, b) => a + b.size, 0) || 1;
+  let got = 0;
+  const report = () => onProgress && onProgress(Math.min(1, got / total));
+  await Promise.all(list.map(async (a) => {
+    try {
+      if (a.b64) { ASSETS[a.name] = Uint8Array.from(atob(a.b64), (c) => c.charCodeAt(0)).buffer; got += a.size; report(); return; }
+      const res = await fetch(a.url);
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const chunks = []; let n = 0;
+      if (res.body && res.body.getReader) {
+        const rd = res.body.getReader();
+        for (;;) { const { done, value } = await rd.read(); if (done) break; chunks.push(value); n += value.length; got += value.length; report(); }
+      } else { const b = new Uint8Array(await res.arrayBuffer()); chunks.push(b); n = b.length; got += n; report(); }
+      const out = new Uint8Array(n); let o = 0;
+      for (const c of chunks) { out.set(c, o); o += c.length; }
+      // glb 在发布版里是 base64 文本（Artifact 不给 .glb 类型），解回二进制
+      ASSETS[a.name] = a.b64text ? Uint8Array.from(atob(new TextDecoder().decode(out).trim()), (c) => c.charCodeAt(0)).buffer : out.buffer;
+    } catch (e) { console.warn('资源下载失败，相关物件改用程序化版本：', a.name, e); }
+  }));
+  return ASSETS;
+}
+const NOGLB = new URLSearchParams(location.search).has('procfig');
+async function parseGLB(name) {
+  if (NOGLB || !ASSETS[name]) return null;
   try {
-    const bin = Uint8Array.from(atob(FIGURES_GLB), (c) => c.charCodeAt(0));
-    FIGS = await new Promise((res, rej) => new GLTFLoader().parse(bin.buffer, '', res, rej));
-  } catch (e) { console.warn('布偶小人载入失败，改用程序化小人', e); FIGS = null; }
+    const loader = new GLTFLoader();
+    if (typeof MeshoptDecoder !== 'undefined') loader.setMeshoptDecoder(MeshoptDecoder);
+    return await new Promise((res, rej) => loader.parse(ASSETS[name], '', res, rej));
+  } catch (e) { console.warn(name + ' 解析失败，改用程序化版本', e); return null; }
+}
+// 烘焙贴图：webp 解成纹理，用第二套 UV（channel 1）
+async function bakedTexture(name, srgb) {
+  if (!ASSETS[name]) return null;
+  try {
+    const bmp = await createImageBitmap(new Blob([ASSETS[name]], { type: 'image/webp' }));
+    const t = new THREE.Texture(bmp);
+    t.flipY = false; t.channel = 1;
+    t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+    t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter;
+    t.needsUpdate = true;
+    return t;
+  } catch (e) { console.warn(name + ' 解码失败', e); return null; }
+}
+// 把烘焙好的环境光遮蔽和暖光贴到材质上；月光仍是实时的，遮蔽也压一点到月光上（缝隙里不会被月光照亮）
+function bakedMat(m, B, { lmK = 2.4, aoK = 1, aoDirect = 0.55 } = {}) {
+  if (!B) return m;
+  if (B.light) { m.lightMap = B.light; m.lightMapIntensity = lmK; }
+  if (B.ao) { m.aoMap = B.ao; m.aoMapIntensity = aoK; }
+  const prev = m.onBeforeCompile, key = (m.customProgramCacheKey && m.customProgramCacheKey()) || '';
+  m.onBeforeCompile = function (sh, r) {
+    prev && prev.call(this, sh, r);
+    sh.uniforms.uAoDirect = { value: aoDirect };
+    sh.fragmentShader = 'uniform float uAoDirect;\n' + sh.fragmentShader.replace('#include <aomap_fragment>', `#include <aomap_fragment>
+      #ifdef USE_AOMAP
+        reflectedLight.directDiffuse *= mix(1.0, ambientOcclusion, uAoDirect);
+      #endif`);
+  };
+  m.customProgramCacheKey = () => key + '|baked';
+  m.needsUpdate = true;
+  return m;
+}
+
+// glb 节点 extras 里的针脚折线（Blender 量好的，节点局部坐标）→ 世界坐标的 3D 针脚。
+// c=1 闭合，c=3 是 X 针（每条只缝一针），其余是开口折线；法线取离采样点最近的那个点的
+function glbSeams(stitches, node, { spacing = 0.06, dash = 0.036, lift = 0.004 } = {}) {
+  let lines = [];
+  try { lines = JSON.parse(node.userData.seams || '[]'); } catch (e) { return; }
+  node.updateMatrixWorld(true);
+  const M = node.matrixWorld, nm = new THREE.Matrix3().getNormalMatrix(M);
+  for (const ln of lines) {
+    const p = ln.p, P = [], N = [];
+    for (let i = 0; i + 5 < p.length; i += 6) { P.push(new THREE.Vector3(p[i], p[i + 1], p[i + 2]).applyMatrix4(M)); N.push(new THREE.Vector3(p[i + 3], p[i + 4], p[i + 5]).applyMatrix3(nm).normalize()); }
+    if (ln.c === 3) { const d = P[1].clone().sub(P[0]); const L = d.length(); stitches.add(P[0].clone().add(P[1]).multiplyScalar(0.5).addScaledVector(N[0], lift), d.normalize(), N[0], L); continue; }
+    stitches.along(P, (q) => { let bi = 0, bd = 1e9; for (let i = 0; i < P.length; i++) { const d = P[i].distanceToSquared(q); if (d < bd) { bd = d; bi = i; } } return N[bi]; }, spacing, dash, lift, ln.c === 1);
+  }
+}
+
+// Blender 做的布偶小人和房子：开场前解析好；失败就用程序化版本兜底
+let FIGS = null, HOUSE = null, TREES = null, PROPS = null;
+async function loadFigures() {
+  FIGS = await parseGLB('figures.glb');
+  HOUSE = await parseGLB('house.glb');
+  if (HOUSE) HOUSE.bake = { ao: await bakedTexture('house-ao.webp', false), light: await bakedTexture('house-light.webp', true) };
+  TREES = await parseGLB('trees.glb');
+  if (TREES) TREES.bake = { ao: await bakedTexture('trees-ao.webp', false) };
+  PROPS = await parseGLB('props.glb');
+  if (PROPS) PROPS.bake = { ao: await bakedTexture('props-ao.webp', false), light: await bakedTexture('props-light.webp', true) };
   return FIGS;
 }

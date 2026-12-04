@@ -18,20 +18,39 @@ gl = gl.replace(/import\s*\{([^}]*)\}\s*from\s*'three';/, (_, names) => `const {
   .replace(/export\s*\{\s*GLTFLoader\s*\};?/, '');
 const bgu = fs.readFileSync(path.join(root, 'vendor/BufferGeometryUtils.js'), 'utf8');
 const t0 = bgu.indexOf('function toTrianglesDrawMode('), t1 = bgu.indexOf('function computeMorphedAttributes(');
-const gltfChunk = `const GLTFLoader = (() => {\n${gl}\n${bgu.slice(t0, t1)}\nreturn GLTFLoader;\n})();\n`;
-// Blender 做的布偶小人（tools/blender/figures.py 导出的 glb），压成 base64 塞进页面
-const glbPath = path.join(root, 'assets/figures.glb');
-const figChunk = fs.existsSync(glbPath) ? `const FIGURES_GLB = '${fs.readFileSync(glbPath).toString('base64')}';\n` : 'const FIGURES_GLB = null;\n';
+// meshopt 解码器（three r160 自带，wasm 以字符串内嵌在 js 里，不用另外下载）：gltfpack 压过的 glb 要靠它解
+const mo = fs.readFileSync(path.join(root, 'vendor/meshopt_decoder.module.js'), 'utf8').replace(/export\s*\{\s*MeshoptDecoder\s*\};?/, '');
+const gltfChunk = `${mo}\nconst GLTFLoader = (() => {\n${gl}\n${bgu.slice(t0, t1)}\nreturn GLTFLoader;\n})();\n`;
 fs.writeFileSync(path.join(root, 'src/gltf.gen.js'), gltfChunk);
-fs.writeFileSync(path.join(root, 'src/figures.gen.js'), figChunk);
-const files = ['swatches.gen.js', 'figures.gen.js', 'gltf.gen.js', 'textures.js', 'fabricmat.js', 'scene.js', 'props.js', 'post.js', 'main.js'].map((f) => `// ==== ${f} ====\n` + fs.readFileSync(path.join(root, 'src', f), 'utf8'));
+// 资源：Blender 做的模型（gltfpack 压过）和烘焙的光照贴图
+//   本地版（dist/index.html）：base64 塞进页面，双击就能开；
+//   发布版（dist/artifact.html）：单独的文件放在 dist/assets/，页面里边下边显示进度
+const ASSET_FILES = ['figures.glb', 'house.glb', 'house-ao.webp', 'house-light.webp', 'trees.glb', 'trees-ao.webp', 'props.glb', 'props-ao.webp', 'props-light.webp']
+  .filter((f) => fs.existsSync(path.join(root, 'assets', f)));
+const inlineList = ASSET_FILES.map((f) => { const b = fs.readFileSync(path.join(root, 'assets', f)); return `{name:'${f}',size:${b.length},b64:'${b.toString('base64')}'}`; });
+fs.writeFileSync(path.join(root, 'src/assets.gen.js'), `const ASSET_LIST = [${inlineList.join(',')}];\n`);
+const SRC = ['swatches.gen.js', 'assets.gen.js', 'gltf.gen.js', 'textures.js', 'fabricmat.js', 'scene.js', 'props.js', 'post.js', 'main.js'];
+const files = SRC.map((f) => `// ==== ${f} ====\n` + fs.readFileSync(path.join(root, 'src', f), 'utf8'));
 const bundle = `${three}\n{\n${files.join('\n')}\n}\n`;
 const html = fs.readFileSync(path.join(root, 'index.template.html'), 'utf8').replace('/*__BUNDLE__*/', () => bundle);
 fs.mkdirSync(path.join(root, 'dist'), { recursive: true });
 fs.writeFileSync(path.join(root, 'dist/index.html'), html);
 console.log('dist/index.html', (html.length / 1024).toFixed(0) + 'KB');
 // 发布用的版本：three 从 jsDelivr 加载（Artifact 的 CSP 允许），页面里只剩自己写的代码
-const cdn = `import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.min.js';\n{\n${files.join('\n')}\n}\n`;
+fs.mkdirSync(path.join(root, 'dist/assets'), { recursive: true });
+const swSrc = fs.readFileSync(path.join(root, 'src/swatches.gen.js'), 'utf8');
+const swJson = swSrc.slice(swSrc.indexOf('{'), swSrc.lastIndexOf('}') + 1);
+// Artifact 不给 .glb 这种类型的文件，glb 转成 base64 文本（.glb.txt），下载后在页面里解回二进制；webp、json 原样
+for (const f of fs.readdirSync(path.join(root, 'dist/assets'))) fs.unlinkSync(path.join(root, 'dist/assets', f));
+fs.writeFileSync(path.join(root, 'dist/assets/swatches.json'), swJson);
+const remote = [...ASSET_FILES.map((f) => {
+  const b = fs.readFileSync(path.join(root, 'assets', f));
+  if (f.endsWith('.glb')) { const t = b.toString('base64'); fs.writeFileSync(path.join(root, 'dist/assets', f + '.txt'), t); return { name: f, size: t.length, url: 'assets/' + f + '.txt', b64text: 1 }; }
+  fs.writeFileSync(path.join(root, 'dist/assets', f), b); return { name: f, size: b.length, url: 'assets/' + f };
+}), { name: 'swatches.json', size: swJson.length, url: 'assets/swatches.json' }];
+const remoteList = `const ASSET_LIST = ${JSON.stringify(remote)};\n`;
+const files2 = SRC.filter((f) => f !== 'swatches.gen.js').map((f) => `// ==== ${f} ====\n` + (f === 'assets.gen.js' ? remoteList : fs.readFileSync(path.join(root, 'src', f), 'utf8')));
+const cdn = `import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.min.js';\n{\n${files2.join('\n')}\n}\n`;
 const html2 = fs.readFileSync(path.join(root, 'index.template.html'), 'utf8').replace('/*__BUNDLE__*/', () => cdn);
 fs.writeFileSync(path.join(root, 'dist/artifact.html'), html2);
-console.log('dist/artifact.html', (html2.length / 1024).toFixed(0) + 'KB');
+console.log('dist/artifact.html', (html2.length / 1024).toFixed(0) + 'KB', '+ assets', remote.map((a) => `${a.name} ${(a.size / 1024).toFixed(0)}KB`).join(', '));

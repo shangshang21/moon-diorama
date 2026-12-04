@@ -4,7 +4,7 @@ import path from 'node:path';
 const [out = 'shot.png', w = '1536', h = '1024', q = 'shot'] = process.argv.slice(2);
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const page = await launch({ width: +w, height: +h, mobile: q.includes('mobile'), dpr: 1 });
-await page.goto('file://' + path.join(root, process.env.PAGE || 'dist/index.html') + '?' + q);
+await page.goto(process.env.URL ? process.env.URL + '?' + q : 'file://' + path.join(root, process.env.PAGE || 'dist/index.html') + '?' + q); // URL=http://… 走本地服务器（发布版要按文件下载资源）
 let ok = false;
 for (let i = 0; i < 40; i++) { await sleep(500); ok = await page.eval('!!(window.__diorama && window.__diorama.ready)').catch(() => false); if (ok) break; }
 await sleep(+(process.env.WAIT || 3000));

@@ -2,7 +2,7 @@
 # 两个布偶小人 + 一只布偶小狗：Blender 无界面脚本建模、渲三视图、导出 glb。
 #
 # 用法（不需要插件）：
-#   /Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup -P tools/blender/figures.py -- <输出目录> [render] [export]
+#   /Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup -P tools/blender/figures.py -- assets/raw [render] [export]   （再跑 sh tools/pack.sh 压缩）
 #
 # 做法：
 #   - 大件（身体、头、靴子、小狗身体）都是“低模笼子 + 细分曲面”，细分后在缝线处往里压一道凹槽，
@@ -54,7 +54,7 @@ for n, c, r in [
     ('sweater', 0xeee2c4, 0.95), ('sleeve', 0xeee2c4, 0.95), ('ribCream', 0xe6d8b6, 0.95),
     ('coat', 0xc8806e, 0.95), ('coatSleeve', 0xc8806e, 0.95), ('ribPink', 0xbe7466, 0.95),
     ('scarf', 0xc42a22, 0.9), ('pants', 0x5e3c26, 0.95), ('boot', 0x6a4428, 0.85),
-    ('skin', 0xf2cba8, 0.8), ('hair', 0x553624, 0.95), ('girlHair', 0x7a4a2c, 0.95), ('beanie', 0xefe4cc, 0.95),
+    ('skin', 0xf2cba8, 0.8), ('hair', 0x553624, 0.95), ('hairLight', 0x8a5a36, 0.95), ('hairDark', 0x2e1c10, 0.95), ('girlHair', 0x7a4a2c, 0.95), ('beanie', 0xefe4cc, 0.95),
     ('eye', 0x1a1210, 0.3), ('cheek', 0xe87a7a, 0.9), ('button', 0xf4ead4, 0.6),
     ('dog', 0xf0e6d4, 0.95), ('dogBrown', 0x9a5a30, 0.95), ('nose', 0x1a1210, 0.4),
 ]:
@@ -379,15 +379,23 @@ def person(kind):
             pts.append(p + nrm * (lift + 0.012 * sin(pi * t) + curl * t * t))
         return sweep(pts, lambda t: r * (1 - 0.35 * t * t), n=5, ply=0.14, plyFreq=260)
     if not girl:
-        cap = hair_cap('hair'); append(head, cap)
+        # 第八轮：底下那层头皮换成深棕，一绺绺之间的缝看着就是“深”的；毛线分深浅两色，后脑再压一层粗绺，
+        # 发梢在后颈往外翘一点，背影的轮廓是一绺一绺的，不再是一颗光溜溜的暗球
+        cap = hair_cap('hairDark'); append(head, cap)
         # 一绺绺毛线：从头顶偏后的旋儿往四周梳到发际线
         cnt = 54
         for i in range(cnt):
             ph = 2 * pi * i / cnt + rnd.uniform(-0.03, 0.03)
             el1 = hairline(ph) + rnd.uniform(-0.03, 0.02)
             front = (1 + cos(ph)) / 2
-            s = strand(1.36, ph + 0.25, el1, ph, r=0.018 + 0.003 * rnd.random(), lift=0.008, curl=0.014 * front, nseg=9)
-            set_mat(s, 'hair', n5); append(head, s)
+            s = strand(1.36, ph + 0.25, el1, ph, r=0.019 + 0.004 * rnd.random(), lift=0.01, curl=0.014 * front, nseg=9)
+            set_mat(s, 'hairLight' if i % 3 == 1 else 'hair', n5); append(head, s)
+        # 后脑一层粗绺：从头顶往后颈梳，发梢往外翘
+        for i in range(16):
+            ph = pi * 0.55 + (pi * 0.9) * i / 15 + rnd.uniform(-0.04, 0.04)
+            el1 = hairline(ph) + rnd.uniform(-0.02, 0.04)
+            s = strand(1.05 + rnd.uniform(-0.08, 0.08), ph + rnd.uniform(-0.12, 0.12), el1, ph + rnd.uniform(-0.06, 0.06), r=0.026 + 0.005 * rnd.random(), lift=0.026, curl=0.03, nseg=8)
+            set_mat(s, 'hairLight' if i % 2 else 'hair', n5); append(head, s)
         # 头顶一圈短的，像旋儿
         for i in range(10):
             ph = 2 * pi * i / 10

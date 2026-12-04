@@ -17,7 +17,7 @@ let dpr = Math.min(window.devicePixelRatio || 1, mobile ? 1.6 : 2);
 const post = makePost(renderer, { mobile });
 
 const status = document.getElementById('status');
-status.textContent = '正在缝……';
+status.textContent = '正在缝…… 0%';
 if (SHOT) document.body.classList.add('shot');
 
 const camera = new THREE.PerspectiveCamera(30, 1, 0.3, 90);
@@ -49,7 +49,20 @@ function resize() {
 }
 
 // 先让“正在缝”显示出来，再开始生成纹理（纹理生成会占住主线程一两秒）
-requestAnimationFrame(() => setTimeout(async () => { await loadDetails(typeof SWATCH_SRC !== 'undefined' ? SWATCH_SRC : null); await loadFigures(); start(); }, 30));
+// 加载：先下资源（发布版有进度），再解析模型、生成纹理
+const bar = document.getElementById('bar');
+const setProgress = (k, label) => { if (bar) bar.style.transform = `scaleX(${k.toFixed(3)})`; status.textContent = label || `正在缝…… ${Math.round(k * 100)}%`; };
+requestAnimationFrame(() => setTimeout(async () => {
+  await loadAssets((k) => setProgress(k * 0.85));
+  setProgress(0.88, '正在缝…… 拆包');
+  let sw = typeof SWATCH_SRC !== 'undefined' ? SWATCH_SRC : null;
+  if (!sw && ASSETS['swatches.json']) try { sw = JSON.parse(new TextDecoder().decode(ASSETS['swatches.json'])); } catch (e) { console.warn('布料小样解析失败', e); }
+  await loadDetails(sw);
+  await loadFigures();
+  setProgress(0.95, '正在缝…… 最后几针');
+  await new Promise((r) => requestAnimationFrame(r));
+  start();
+}, 30));
 
 function start() {
   const t0 = performance.now();
@@ -58,6 +71,7 @@ function start() {
   resize();
   addEventListener('resize', resize);
   status.textContent = '';
+  setProgress(1, '');
   document.body.classList.add('ready');
 
   // ---- 拖动旋转 / 滚轮与双指缩放 ----

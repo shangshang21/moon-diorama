@@ -46,8 +46,46 @@ function buildProps(ctx) {
   const merged = (list, mat) => { const m = new THREE.Mesh(mergeGeos(list), mat); m.castShadow = true; m.receiveShadow = true; root.add(m); return m; };
   const M4 = (pos, rot = [0, 0, 0], scl = [1, 1, 1]) => new THREE.Matrix4().compose(pos, new THREE.Quaternion().setFromEuler(new THREE.Euler(...rot)), new THREE.Vector3(...scl));
 
+  // ---- 第八轮：Blender 做的摆件（tools/blender/props.py），烘了环境光遮蔽；没有就走下面原来的程序化版本 ----
+  const PB = PROPS && PROPS.bake;
+  // 摆件材质单独建一份（原来那份还给小花、小人的灯笼这些没有第二套 UV 的东西用，不能贴烘焙图）
+  const PM = PROPS ? {
+    soil: fabricMat(S('knit', { color: 0x4a3020, dark: 0x22150c, period: 9, seed: 32, size: 256, repeat: 2 }), { sheen: 0.3, detail: 'knots', detailRep: 2 }),
+    soilRow: fabricMat(S('knit', { color: 0x5c3a22, dark: 0x26160c, period: 7, seed: 51, size: 256, repeat: 1 }), { sheen: 0.3, detail: 'knots', detailRep: 1.5 }),
+    carrot: fabricMat(S('knit', { color: 0xe07a2a, dark: 0x9a4410, period: 8, seed: 33, size: 128, repeat: 1 }), { sheen: 0.5, sheenColor: 0xffc080, detail: 'knit', detailRep: 1 }),
+    leaf: fabricMat(S('linen', { color: 0x5f9a38, dark: 0x2f5a1a, period: 4, seed: 34, size: 128, repeat: 1 }), { sheen: 0.6, sheenColor: 0xd0f0a0, detail: 'felt', detailRep: 1 }),
+    cabbage: fabricMat(S('knit', { color: 0xb8d08a, dark: 0x6f8f44, period: 8, seed: 35, size: 128, repeat: 2 }), { sheen: 0.6, sheenColor: 0xf0ffd0, detail: 'knots', detailRep: 1 }),
+    cabbageLeaf: fabricMat(S('knit', { color: 0x8fb060, dark: 0x4f7030, period: 8, seed: 52, size: 128, repeat: 2 }), { sheen: 0.6, sheenColor: 0xf0ffd0, detail: 'knots', detailRep: 1 }),
+    tomato: fabricMat(S('linen', { color: 0xd2382a, dark: 0x7a160c, period: 4, seed: 36, size: 128, repeat: 1 }), { sheen: 0.7, sheenColor: 0xffb0a0, detail: 'felt', detailRep: 1 }),
+    stem: fabricMat(S('linen', { color: 0x4e7a2c, dark: 0x24401a, period: 4, seed: 39, size: 128, repeat: 1, fuzz: 0 }), { sheen: 0.3 }),
+    wood: fabricMat(S('knit', { color: 0x8a5a34, dark: 0x45281a, period: 10, seed: 31, size: 256, repeat: 1 }), { sheen: 0.5, sheenColor: 0xffc890, detail: 'knit', detailRep: 1.4 }),
+    woodDark: fabricMat(S('knit', { color: 0x6a4228, dark: 0x2e1a0e, period: 9, seed: 53, size: 256, repeat: 1 }), { sheen: 0.5, sheenColor: 0xffc890, detail: 'knit', detailRep: 1.4 }),
+    rock: fabricMat(S('knit', { color: 0x8c8880, dark: 0x45423c, period: 10, seed: 40, size: 256, repeat: 3 }), { sheen: 0.15, sheenColor: 0xc0c4d0, detail: 'knit', detailRep: 1.5, detailK: 0.6 }),
+  } : null;
+  if (PM) for (const m of Object.values(PM)) bakedMat(m, PB);
+  // 从 props.glb 取一个节点：换材质、开阴影，返回克隆
+  const takeProp = (name) => {
+    const src = PROPS && PROPS.scene.getObjectByName(name);
+    if (!src) return null;
+    const n = src.clone(true);
+    n.traverse((o) => { if (o.isMesh) { const k = o.material.name; o.material = PM[k] || PM.wood; o.castShadow = true; o.receiveShadow = true; } });
+    return n;
+  };
+  ctx.takeProp = takeProp; ctx.PM = PM;
   // ---------- 菜园 ----------
-  {
+  const gardenNode = takeProp('garden');
+  if (gardenNode) {
+    const g = new THREE.Group();
+    gardenNode.position.set(0, 0, 0); gardenNode.rotation.set(0, 0, 0);
+    g.add(gardenNode);
+    g.scale.setScalar(1.05);
+    place(g, -3.05, 1.05, 0.28, 0.03);
+    g.updateMatrixWorld(true);
+    const furry = []; gardenNode.traverse((o) => { if (o.isMesh && !o.isInstancedMesh && (o.material === PM.cabbage || o.material === PM.soilRow)) furry.push(o); });
+    for (const o of furry) furOn(o, { length: o.material === PM.cabbage ? 0.012 : 0.018, repeat: 0.8, layers: 3 });
+    glbSeams(stitches, gardenNode, { spacing: 0.06, dash: 0.036 });
+  }
+  if (!gardenNode) {
     const g = new THREE.Group();
     const GW = 2.0, GD = 1.3;
     const bed = mesh(puffyBox(GW, 0.16, GD, 0.07, 10, 0.035), mats.soil, 0, 0.06, 0);
@@ -112,7 +150,16 @@ function buildProps(ctx) {
   }
 
   // ---------- 木栈桥：布包的木条，柱子上缝 X ----------
-  {
+  const dockNode = takeProp('dock');
+  if (dockNode) {
+    const s0 = V3(0.95, 0, -0.55), s1 = V3(3.05, 0, -1.05);
+    const dir = s1.clone().sub(s0).normalize();
+    dockNode.position.set(s0.x, LAKE_Y + 0.17, s0.z);
+    dockNode.rotation.set(0, -Math.atan2(dir.z, dir.x), 0);
+    root.add(dockNode);
+    glbSeams(stitches, dockNode, { spacing: 0.05, dash: 0.03 });
+  }
+  if (!dockNode) {
     const s0 = V3(0.95, 0, -0.55), s1 = V3(3.05, 0, -1.05);
     const dir = s1.clone().sub(s0); const L = dir.length(); dir.normalize();
     const ang = -Math.atan2(dir.z, dir.x);
@@ -211,14 +258,25 @@ function buildProps(ctx) {
   // ---------- 毛线石头：灰色针织，沿小路和湖岸 ----------
   {
     const rocks = [];
-    const add = (x, z, s, ry) => rocks.push({ geo: tuftGeo, matrix: M4(V3(x, groundY(x, z) + s * 0.25, z), [0, ry, 0], [s * 1.3, s * 0.72, s]) });
+    // 第八轮：Blender 的三种毛毡石头（0.2 倍大小做的，这里放大 5 倍），合成一个网格，带烘焙遮蔽和腰上一圈针脚
+    const stoneGeos = PROPS ? ['stoneA', 'stoneB', 'stoneC'].map((n) => { const o = PROPS.scene.getObjectByName(n); let m = null; o && o.traverse((q) => { if (q.isMesh && !m) m = q; }); return m ? { node: o, geo: m.geometry } : null; }).filter(Boolean) : [];
+    const add = stoneGeos.length
+      ? (x, z, s, ry) => {
+        const k = Math.floor(TEX.hash2(Math.round(x * 10), Math.round(z * 10), 61) * stoneGeos.length), sg = stoneGeos[k];
+        const M = M4(V3(x, groundY(x, z) - s * 0.12, z), [0, ry, 0], [s * 5, s * 5, s * 5]);
+        rocks.push({ geo: sg.geo, matrix: M });
+        const tmp = new THREE.Object3D(); tmp.userData.seams = sg.node.userData.seams; tmp.matrixAutoUpdate = false; tmp.matrix.copy(M); tmp.matrixWorld.copy(M);
+        tmp.updateMatrixWorld = () => {};
+        glbSeams(stitches, tmp, { spacing: 0.07, dash: 0.034 });
+      }
+      : (x, z, s, ry) => rocks.push({ geo: tuftGeo, matrix: M4(V3(x, groundY(x, z) + s * 0.25, z), [0, ry, 0], [s * 1.3, s * 0.72, s]) });
     for (let i = 0; i < 9; i++) {
       const a = 2.2 + i * 0.27, { cx, cz, rx, rz } = TEX.LAKE;
       const x = cx + Math.cos(a) * rx * 0.97, z = cz + Math.sin(a) * rz * 0.97;
       if (Math.hypot(x / GA, z / GB) < 0.93) add(x, z, 0.14 + TEX.hash2(i, 2, 3) * 0.12, i);
     }
     [[1.6, 1.6, 0.26], [1.95, 1.8, 0.16], [-1.6, 3.0, 0.24], [3.0, 3.2, 0.22], [-0.95, 3.35, 0.16], [0.95, 3.1, 0.2], [-4.4, 1.9, 0.2], [2.6, 2.2, 0.14]].forEach(([x, z, s], i) => add(x, z, s, i * 1.3));
-    const m = merged(rocks, mats.rock);
+    const m = merged(rocks, stoneGeos.length ? PM.rock : mats.rock);
     furOn(m, { length: 0.012, repeat: 0.5 });
   }
 
@@ -373,6 +431,9 @@ function buildProps(ctx) {
       skin: fabricMat(repTex(S('tweed', { color: 0xf2cba8, dark: 0xe6bc98, alt: 0xf6d8bc, period: 2, seed: 75, size: 128, repeat: 1, fuzz: 0, normal: 0.15 }), 6, 3), { sheen: 0.8, sheenColor: 0xfff0e4, detail: 'felt', detailRep: 3, detailK: 0.2, detailN: 0.2 }),
       hair: fabricMat(S('knit', { color: 0x5c3c28, dark: 0x22140a, period: 7, seed: 76, size: 128, repeat: 3 }), { sheen: 0.5, sheenColor: 0xffb070, detail: 'knots', detailRep: 1 }),
       girlHair: fabricMat(S('knit', { color: 0x8a5634, dark: 0x40240e, period: 7, seed: 74, size: 128, repeat: 3 }), { sheen: 0.5, sheenColor: 0xffb070, detail: 'knots', detailRep: 1 }),
+      // 第八轮：男孩头发分深浅，底下一层深棕
+      hairLight: fabricMat(S('knit', { color: 0x8c5a36, dark: 0x3a2212, period: 7, seed: 77, size: 128, repeat: 3 }), { sheen: 0.6, sheenColor: 0xffc080, detail: 'knots', detailRep: 1 }),
+      hairDark: fabricMat(S('knit', { color: 0x2e1c10, dark: 0x120a04, period: 7, seed: 78, size: 128, repeat: 3 }), { sheen: 0.3, detail: 'knots', detailRep: 1 }),
       eye: mats.black, nose: mats.black, cheek: mats.cheek, button: mats.beanie, dog: mats.dog, dogBrown: mats.dogBrown,
     };
     // 哪些布料加毛线壳层：长度是往外鼓的最大距离（小人约 0.7 高），fuzz 是散纤维多少
@@ -382,7 +443,7 @@ function buildProps(ctx) {
       sleeve: { layers: 5, length: 0.012, fuzz: 0.3 }, coatSleeve: { layers: 5, length: 0.012, fuzz: 0.3 },
       ribCream: { layers: 4, length: 0.009, fuzz: 0.35 }, ribPink: { layers: 4, length: 0.009, fuzz: 0.35 },
       beanie: { layers: 4, length: 0.011, fuzz: 0.35 }, scarf: { layers: 4, length: 0.011, fuzz: 0.4 },
-      hair: { layers: 4, length: 0.008, fuzz: 0.6 }, girlHair: { layers: 4, length: 0.008, fuzz: 0.6 },
+      hair: { layers: 4, length: 0.008, fuzz: 0.6 }, hairLight: { layers: 4, length: 0.008, fuzz: 0.6 }, girlHair: { layers: 4, length: 0.008, fuzz: 0.6 },
       dog: { layers: 4, length: 0.01, fuzz: 0.7, keep: 0.05 }, dogBrown: { layers: 4, length: 0.01, fuzz: 0.7, keep: 0.05 },
     };
     // 缝线：Blender 打射线量好的折线，照着每隔一小段缝一针
