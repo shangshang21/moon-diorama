@@ -352,7 +352,10 @@ function buildScene({ mobile }) {
       const THATCH = STRANDS ? { map: STRANDS.map.clone(), normalMap: STRANDS.normalMap.clone(), mask: STRANDS.mask } : { ...S('knit', { color: 0x7e4a2a, dark: 0x301a0a, period: 6, seed: 81, size: 128, repeat: 1 }), mask: null };
       for (const t of [THATCH.map, THATCH.normalMap]) { t.repeat.set(2.2, 2.2); t.needsUpdate = true; }
       const HM = {
-        felt: knit({ color: 0xf3ede2, dark: 0xb8a88e, period: 7, seed: 91, size: 256, repeat: 1 }, { sheen: 0.6, sheenColor: 0xfff2d8, detail: 'felt', detailRep: 1.4, detailK: 0.4, detailN: 0.8 }),
+        // 第九轮：墙面石块的主纹理换成照片扫描的圈圈纱（Poly Haven，CC0），底色是素的米白平纹；没下到就用原来的针织
+        felt: DETAIL && DETAIL.boucle
+          ? fabricMat(F.wool, { color: 0xfff6e6, sheen: 0.7, sheenColor: 0xfff2d8, detail: 'boucle', detailRep: 1.5, detailK: 0.65, detailN: 2.0 })
+          : knit({ color: 0xf3ede2, dark: 0xb8a88e, period: 7, seed: 91, size: 256, repeat: 1 }, { sheen: 0.6, sheenColor: 0xfff2d8, detail: 'felt', detailRep: 1.4, detailK: 0.4, detailN: 0.8 }),
         core: fabricMat(S('linen', { color: 0xa8977a, dark: 0x5e503c, period: 5, seed: 92, size: 128, repeat: 1 }), { sheen: 0.3 }),
         // 第九轮：茅草屋顶换成一根根棕色毛线纤维（不再是光溜溜的红棕针织），光泽压低
         thatch: fabricMat(THATCH, { sheen: 0.3, sheenColor: 0xd8a870, rough: 1, normalScale: 1.2, color: new THREE.Color(1.5, 1.32, 1.12) }),

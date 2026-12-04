@@ -65,7 +65,7 @@ Blender 三视图（和概念图里的小人放在一起）：
 |---|---|
 | 技术 | Three.js r160（加它自带的 GLTFLoader 和 meshopt 解码器），没有其他依赖。小人、房子、树、菜园、栈桥、路灯、石头是 Blender 5.2 无界面脚本建模的 glb，用 gltfpack 量化压缩；地面、湖、天空、小山、灌木、小花、草仍是程序化的 |
 | 烘焙光照 | Blender 里给静止的物件展开第二套 UV，用 Cycles（Metal GPU）烘两种图：环境光遮蔽（石块缝、屋檐下、布团互相挡、栅栏和菜挤在一起的地方）和暖光（只让窗玻璃、门上小窗、路灯玻璃发光，烘“照到多少光”，不乘颜色）。网页里当 aoMap 和 lightMap（channel 1）贴上，布料材质、绒毛、针脚、月光和阴影照旧实时算；遮蔽也压一部分到月光上，缝隙里不会被月光照亮。灯笼闪烁是自发光加一盏小的动态点光，叠在烘焙的底光上 |
-| 加载 | 发布版：页面本身约 300 KB，模型、光照图、布料小样是单独的文件，边下边显示进度条；首屏一共约 5.2 MB（gzip 后约 3.0 MB，含 jsDelivr 上的 three；Artifact 不提供 .glb 类型的文件，glb 以 base64 文本发出去，页面里再解回二进制）。本地版（dist/index.html）全部塞进一个文件，双击能开。任何一个模型下载或解析失败，对应的物件自动退回原来的程序化版本（`?procfig` 可强制全部用程序化版本） |
+| 加载 | 发布版：页面本身约 300 KB，模型、光照图、布料小样是单独的文件，边下边显示进度条；首屏一共约 5.0 MB（gzip 后约 3.0 MB，含 jsDelivr 上的 three；Artifact 不提供 .glb 类型的文件，glb 以 base64 文本发出去，页面里再解回二进制）。本地版（dist/index.html）全部塞进一个文件，双击能开。任何一个模型下载或解析失败，对应的物件自动退回原来的程序化版本（`?procfig` 可强制全部用程序化版本） |
 | 布料 | 拼布和格子等图案运行时程序化生成；上面再叠 Codex 画的五张真布料小样（针织、平纹棉布、羊毛毡、法式结粒绣、绣草，灰度、可平铺）当细节贴图，颜色和法线都叠；材质用 MeshPhysicalMaterial 的 sheen（绒面光泽） |
 | 绒毛 | 壳层绒毛（shell texturing）：同一网格沿法线往外复制几层，按噪声丢像素，用实例化一次画完。桌面 6 层（地面 4 层），手机 4 层（地面 3 层） |
 | 地面 | 方格用 Shirley–Chiu 映射到椭圆盘，顶点按绗缝鼓包真位移，地面自己投影也接影 |
@@ -95,10 +95,16 @@ Blender 三视图（和概念图里的小人放在一起）：
 - **照概念图重排**：拟合时发现最大的差距不是机位，而是比例：概念图里布块紧凑、东西大。于是布块从椭圆改成圆角矩形（往后挪一点），房子放大到 1.62 倍、转过来让门那面山墙朝右前方，菜园、三棵树、路灯、栈桥按同角度机位反投到地面上的位置重摆，小路、湖重画，两个小人和小狗放大约 1.45 倍。
 - **地面和石头**：拼布块切小一点，绿色往橄榄绿、苔绿靠；石头堆高、换成蓝灰，针脚稀一点。
 - **湖**：褶子加大、褶尖加冷色亮光，月光倒影从白色银线改成暖色碎光（效果有限，见下面最大的毛病）。
+- **照片扫描的布料（CC0）**：从 Poly Haven 下了六张布料贴图（圈圈纱、卷毛羊羔绒、缎子、针织抓绒、毛圈布、粗麻布）。圈圈纱的法线配羊羔绒的明暗，当房子墙面石块的主纹理，近看是一粒粒毛圈，比原来规整的针织更像概念图的墙（见下图）。其余几张：缎子太平，帮不了湖；草地和小路被绒毛壳层盖住，换了看不出差别（逐像素比平均差不到 2%）——没用上的已删掉，原图和出处记在 [assets/cc0-src/](assets/cc0-src/)。
+- **首屏体积**：发布版的布料小样从 base64 塞进 JSON（727 KB）改成一个个 webp（377 KB）。
+
+![CC0 墙面对比](docs/media/cc0-wall.jpg)
 
 试了没用、已经撤掉的：
 - **自动调色查找表**：把同角度截图和概念图在 Lab 空间里按均值和标准差对齐，烘成 33³ 的查找表贴在后期最后一步。结果整张图发灰、发闷：两张图的整体颜色分布其实很接近，差别在局部（草太绿太亮、湖太暗），全局调色解决不了。已删掉，改成直接调草地、石头、屋顶的颜色。
 - **在浏览器里现画纤维贴图**：画几千根弯纤维要 4 秒（手机更慢），改成离线用 Python 画好存 webp。
+- **AgX 色彩转换**（对标卡里说对烘焙观感影响最大）：我们烘的是线性的“光照量”，不是成品颜色，所以 Blender 里的色彩转换不影响烘焙结果；对应的做法是把网页后期的 ACES 换成 AgX。并排比过：窗光确实不那么冲，但整张图发灰发暗、暖色变淡，离概念图更远，留着 ACES。
+- **KTX2 贴图压缩**（Bruno Simon 的做法）：KTX2 的解码器（basis 转码器）本身约 0.56 MB，我们所有贴图用 webp 一共才约 1 MB，换成 KTX2 首屏反而更大；它真正的好处是省显存，等贴图多到手机显存吃紧再换。模型压缩我们用的 gltfpack，和他用的 gltf-transform 一样是 meshopt。
 
 还差的：
 
@@ -200,6 +206,7 @@ Blender 三视图（和概念图里的小人放在一起）：
 - 后期的思路（屏幕空间移轴 CoC、金角盘形采样、高光加权、低分辨率泛光）参考了 [Papertrails](https://github.com/xikhar/papertrails)（MIT）。代码是这里重写的简化版，没有复制它的源码。
 - [three.js](https://threejs.org)（MIT），包括 vendor/ 里内联的 GLTFLoader 和 BufferGeometryUtils。
 - [Blender](https://www.blender.org)（GPL）只用来建模、烘焙和导出，页面里不含 Blender 的代码。
+- [Poly Haven](https://polyhaven.com) 的 wool_boucle、curly_teddy_natural 布料贴图（CC0），用在房子墙面。
 - [meshoptimizer](https://github.com/zeux/meshoptimizer)（MIT）：gltfpack 压缩模型，网页里用 three 自带的 meshopt 解码器解。
 
 ## 文件索引
@@ -214,6 +221,9 @@ Blender 三视图（和概念图里的小人放在一起）：
 | [tools/blender/trees.py](tools/blender/trees.py) | Blender 脚本：三棵布团树建模、烘焙环境光遮蔽、导出 |
 | [tools/blender/props.py](tools/blender/props.py) | Blender 脚本：菜园和栅栏、栈桥、路灯、石头建模、烘焙、导出 |
 | [tools/blender/common.py](tools/blender/common.py) | 上面几个脚本共用的工具：圆角软块、扫管子、材质、烘焙、导出 |
+| [tools/swatches_webp.py](tools/swatches_webp.py) | 发布版用：布料小样转成 webp 文件 |
+| [assets/cc0-src/](assets/cc0-src/) | Poly Haven 的 CC0 布料原图和出处 |
+| [docs/对标卡.md](docs/对标卡.md) | 对标的几个作品、他们的做法和我们搬不搬 |
 | [tools/strands.py](tools/strands.py) | 离线画毛线纤维贴图（颜色、法线、壳层遮罩），屋顶茅草用 |
 | [docs/media/aligned-ab.jpg](docs/media/aligned-ab.jpg) | 和概念图同角度的并排对比 |
 | [docs/media/fixes-r8-r9.jpg](docs/media/fixes-r8-r9.jpg) | 第九轮修的三处：屋顶、男孩后脑、远处桌子边 |

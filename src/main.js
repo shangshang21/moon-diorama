@@ -57,7 +57,10 @@ requestAnimationFrame(() => setTimeout(async () => {
   await loadAssets((k) => setProgress(k * 0.85));
   setProgress(0.88, '正在缝…… 拆包');
   let sw = typeof SWATCH_SRC !== 'undefined' ? SWATCH_SRC : null;
-  if (!sw && ASSETS['swatches.json']) try { sw = JSON.parse(new TextDecoder().decode(ASSETS['swatches.json'])); } catch (e) { console.warn('布料小样解析失败', e); }
+  if (!sw) { // 发布版：小样是一个个 webp 文件
+    const ks = Object.keys(ASSETS).filter((k) => k.startsWith('sw-'));
+    if (ks.length) sw = Object.fromEntries(ks.map((k) => [k.slice(3, -5), URL.createObjectURL(new Blob([ASSETS[k]], { type: 'image/webp' }))]));
+  }
   await loadDetails(sw);
   await loadFigures();
   setProgress(0.95, '正在缝…… 最后几针');

@@ -336,6 +336,11 @@ async function loadFigures() {
   if (HOUSE) HOUSE.bake = { ao: await bakedTexture('house-ao.webp', false), light: await bakedTexture('house-light.webp', true) };
   { const [map, normalMap, mask] = await Promise.all([tileTexture('strands-c.webp', true), tileTexture('strands-n.webp', false), tileTexture('strands-m.webp', false, 4)]);
     if (map && normalMap && mask) STRANDS = { map, normalMap, mask }; }
+  // 第九轮：Poly Haven 的照片扫描布料（CC0）当墙面的细节贴图：圈圈纱（wool_boucle）的法线，配卷毛羊羔绒（curly_teddy_natural）的明暗
+  if (DETAIL && !new URLSearchParams(location.search).has('nocc0')) {
+    const [tl, bn] = await Promise.all(['cc0-teddy-l.webp', 'cc0-boucle-n.webp'].map((n) => tileTexture(n, false, 8)));
+    if (tl && bn) DETAIL.boucle = { map: tl, normal: bn };
+  }
   TREES = await parseGLB('trees.glb');
   if (TREES) TREES.bake = { ao: await bakedTexture('trees-ao.webp', false) };
   PROPS = await parseGLB('props.glb');

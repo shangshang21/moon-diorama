@@ -25,7 +25,7 @@ fs.writeFileSync(path.join(root, 'src/gltf.gen.js'), gltfChunk);
 // 资源：Blender 做的模型（gltfpack 压过）和烘焙的光照贴图
 //   本地版（dist/index.html）：base64 塞进页面，双击就能开；
 //   发布版（dist/artifact.html）：单独的文件放在 dist/assets/，页面里边下边显示进度
-const ASSET_FILES = ['figures.glb', 'house.glb', 'house-ao.webp', 'house-light.webp', 'trees.glb', 'trees-ao.webp', 'props.glb', 'props-ao.webp', 'props-light.webp', 'strands-c.webp', 'strands-n.webp', 'strands-m.webp']
+const ASSET_FILES = ['figures.glb', 'house.glb', 'house-ao.webp', 'house-light.webp', 'trees.glb', 'trees-ao.webp', 'props.glb', 'props-ao.webp', 'props-light.webp', 'strands-c.webp', 'strands-n.webp', 'strands-m.webp', 'cc0-teddy-l.webp', 'cc0-boucle-n.webp']
   .filter((f) => fs.existsSync(path.join(root, 'assets', f)));
 const inlineList = ASSET_FILES.map((f) => { const b = fs.readFileSync(path.join(root, 'assets', f)); return `{name:'${f}',size:${b.length},b64:'${b.toString('base64')}'}`; });
 fs.writeFileSync(path.join(root, 'src/assets.gen.js'), `const ASSET_LIST = [${inlineList.join(',')}];\n`);
@@ -38,16 +38,14 @@ fs.writeFileSync(path.join(root, 'dist/index.html'), html);
 console.log('dist/index.html', (html.length / 1024).toFixed(0) + 'KB');
 // 发布用的版本：three 从 jsDelivr 加载（Artifact 的 CSP 允许），页面里只剩自己写的代码
 fs.mkdirSync(path.join(root, 'dist/assets'), { recursive: true });
-const swSrc = fs.readFileSync(path.join(root, 'src/swatches.gen.js'), 'utf8');
-const swJson = swSrc.slice(swSrc.indexOf('{'), swSrc.lastIndexOf('}') + 1);
 // Artifact 不给 .glb 这种类型的文件，glb 转成 base64 文本（.glb.txt），下载后在页面里解回二进制；webp、json 原样
 for (const f of fs.readdirSync(path.join(root, 'dist/assets'))) fs.unlinkSync(path.join(root, 'dist/assets', f));
-fs.writeFileSync(path.join(root, 'dist/assets/swatches.json'), swJson);
 const remote = [...ASSET_FILES.map((f) => {
   const b = fs.readFileSync(path.join(root, 'assets', f));
   if (f.endsWith('.glb')) { const t = b.toString('base64'); fs.writeFileSync(path.join(root, 'dist/assets', f + '.txt'), t); return { name: f, size: t.length, url: 'assets/' + f + '.txt', b64text: 1 }; }
   fs.writeFileSync(path.join(root, 'dist/assets', f), b); return { name: f, size: b.length, url: 'assets/' + f };
-}), { name: 'swatches.json', size: swJson.length, url: 'assets/swatches.json' }];
+}), ...['knit', 'cotton', 'felt', 'knots', 'grass', 'wood'].map((k) => { const f = `sw-${k}.webp`, b = fs.readFileSync(path.join(root, 'assets', f)); fs.writeFileSync(path.join(root, 'dist/assets', f), b); return { name: f, size: b.length, url: 'assets/' + f }; })];
+// 第九轮：布料小样在发布版里是一个个 webp（tools/swatches_webp.py），不再是 base64 塞进 JSON
 const remoteList = `const ASSET_LIST = ${JSON.stringify(remote)};\n`;
 const files2 = SRC.filter((f) => f !== 'swatches.gen.js').map((f) => `// ==== ${f} ====\n` + (f === 'assets.gen.js' ? remoteList : fs.readFileSync(path.join(root, 'src', f), 'utf8')));
 const cdn = `import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.min.js';\n{\n${files2.join('\n')}\n}\n`;

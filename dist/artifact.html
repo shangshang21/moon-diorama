@@ -24,7 +24,7 @@
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.min.js';
 {
 // ==== assets.gen.js ====
-const ASSET_LIST = [{"name":"figures.glb","size":597596,"url":"assets/figures.glb.txt","b64text":1},{"name":"house.glb","size":1067116,"url":"assets/house.glb.txt","b64text":1},{"name":"house-ao.webp","size":275868,"url":"assets/house-ao.webp"},{"name":"house-light.webp","size":18978,"url":"assets/house-light.webp"},{"name":"trees.glb","size":638296,"url":"assets/trees.glb.txt","b64text":1},{"name":"trees-ao.webp","size":117868,"url":"assets/trees-ao.webp"},{"name":"props.glb","size":527916,"url":"assets/props.glb.txt","b64text":1},{"name":"props-ao.webp","size":132918,"url":"assets/props-ao.webp"},{"name":"props-light.webp","size":4736,"url":"assets/props-light.webp"},{"name":"strands-c.webp","size":74538,"url":"assets/strands-c.webp"},{"name":"strands-n.webp","size":73822,"url":"assets/strands-n.webp"},{"name":"strands-m.webp","size":137374,"url":"assets/strands-m.webp"},{"name":"swatches.json","size":745030,"url":"assets/swatches.json"}];
+const ASSET_LIST = [{"name":"figures.glb","size":597596,"url":"assets/figures.glb.txt","b64text":1},{"name":"house.glb","size":1067116,"url":"assets/house.glb.txt","b64text":1},{"name":"house-ao.webp","size":275868,"url":"assets/house-ao.webp"},{"name":"house-light.webp","size":18978,"url":"assets/house-light.webp"},{"name":"trees.glb","size":638296,"url":"assets/trees.glb.txt","b64text":1},{"name":"trees-ao.webp","size":117868,"url":"assets/trees-ao.webp"},{"name":"props.glb","size":527916,"url":"assets/props.glb.txt","b64text":1},{"name":"props-ao.webp","size":132918,"url":"assets/props-ao.webp"},{"name":"props-light.webp","size":4736,"url":"assets/props-light.webp"},{"name":"strands-c.webp","size":74538,"url":"assets/strands-c.webp"},{"name":"strands-n.webp","size":73822,"url":"assets/strands-n.webp"},{"name":"strands-m.webp","size":137374,"url":"assets/strands-m.webp"},{"name":"cc0-teddy-l.webp","size":123570,"url":"assets/cc0-teddy-l.webp"},{"name":"cc0-boucle-n.webp","size":102086,"url":"assets/cc0-boucle-n.webp"},{"name":"sw-knit.webp","size":44322,"url":"assets/sw-knit.webp"},{"name":"sw-cotton.webp","size":70842,"url":"assets/sw-cotton.webp"},{"name":"sw-felt.webp","size":92390,"url":"assets/sw-felt.webp"},{"name":"sw-knots.webp","size":50884,"url":"assets/sw-knots.webp"},{"name":"sw-grass.webp","size":77564,"url":"assets/sw-grass.webp"},{"name":"sw-wood.webp","size":50730,"url":"assets/sw-wood.webp"}];
 
 // ==== gltf.gen.js ====
 // This file is part of meshoptimizer library and is distributed under the terms of MIT License.
@@ -5891,6 +5891,11 @@ async function loadFigures() {
   if (HOUSE) HOUSE.bake = { ao: await bakedTexture('house-ao.webp', false), light: await bakedTexture('house-light.webp', true) };
   { const [map, normalMap, mask] = await Promise.all([tileTexture('strands-c.webp', true), tileTexture('strands-n.webp', false), tileTexture('strands-m.webp', false, 4)]);
     if (map && normalMap && mask) STRANDS = { map, normalMap, mask }; }
+  // 第九轮：Poly Haven 的照片扫描布料（CC0）当墙面的细节贴图：圈圈纱（wool_boucle）的法线，配卷毛羊羔绒（curly_teddy_natural）的明暗
+  if (DETAIL && !new URLSearchParams(location.search).has('nocc0')) {
+    const [tl, bn] = await Promise.all(['cc0-teddy-l.webp', 'cc0-boucle-n.webp'].map((n) => tileTexture(n, false, 8)));
+    if (tl && bn) DETAIL.boucle = { map: tl, normal: bn };
+  }
   TREES = await parseGLB('trees.glb');
   if (TREES) TREES.bake = { ao: await bakedTexture('trees-ao.webp', false) };
   PROPS = await parseGLB('props.glb');
@@ -6253,7 +6258,10 @@ function buildScene({ mobile }) {
       const THATCH = STRANDS ? { map: STRANDS.map.clone(), normalMap: STRANDS.normalMap.clone(), mask: STRANDS.mask } : { ...S('knit', { color: 0x7e4a2a, dark: 0x301a0a, period: 6, seed: 81, size: 128, repeat: 1 }), mask: null };
       for (const t of [THATCH.map, THATCH.normalMap]) { t.repeat.set(2.2, 2.2); t.needsUpdate = true; }
       const HM = {
-        felt: knit({ color: 0xf3ede2, dark: 0xb8a88e, period: 7, seed: 91, size: 256, repeat: 1 }, { sheen: 0.6, sheenColor: 0xfff2d8, detail: 'felt', detailRep: 1.4, detailK: 0.4, detailN: 0.8 }),
+        // 第九轮：墙面石块的主纹理换成照片扫描的圈圈纱（Poly Haven，CC0），底色是素的米白平纹；没下到就用原来的针织
+        felt: DETAIL && DETAIL.boucle
+          ? fabricMat(F.wool, { color: 0xfff6e6, sheen: 0.7, sheenColor: 0xfff2d8, detail: 'boucle', detailRep: 1.5, detailK: 0.65, detailN: 2.0 })
+          : knit({ color: 0xf3ede2, dark: 0xb8a88e, period: 7, seed: 91, size: 256, repeat: 1 }, { sheen: 0.6, sheenColor: 0xfff2d8, detail: 'felt', detailRep: 1.4, detailK: 0.4, detailN: 0.8 }),
         core: fabricMat(S('linen', { color: 0xa8977a, dark: 0x5e503c, period: 5, seed: 92, size: 128, repeat: 1 }), { sheen: 0.3 }),
         // 第九轮：茅草屋顶换成一根根棕色毛线纤维（不再是光溜溜的红棕针织），光泽压低
         thatch: fabricMat(THATCH, { sheen: 0.3, sheenColor: 0xd8a870, rough: 1, normalScale: 1.2, color: new THREE.Color(1.5, 1.32, 1.12) }),
@@ -7842,7 +7850,10 @@ requestAnimationFrame(() => setTimeout(async () => {
   await loadAssets((k) => setProgress(k * 0.85));
   setProgress(0.88, '正在缝…… 拆包');
   let sw = typeof SWATCH_SRC !== 'undefined' ? SWATCH_SRC : null;
-  if (!sw && ASSETS['swatches.json']) try { sw = JSON.parse(new TextDecoder().decode(ASSETS['swatches.json'])); } catch (e) { console.warn('布料小样解析失败', e); }
+  if (!sw) { // 发布版：小样是一个个 webp 文件
+    const ks = Object.keys(ASSETS).filter((k) => k.startsWith('sw-'));
+    if (ks.length) sw = Object.fromEntries(ks.map((k) => [k.slice(3, -5), URL.createObjectURL(new Blob([ASSETS[k]], { type: 'image/webp' }))]));
+  }
   await loadDetails(sw);
   await loadFigures();
   setProgress(0.95, '正在缝…… 最后几针');
