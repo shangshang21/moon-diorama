@@ -348,6 +348,7 @@ function buildScene({ mobile }) {
     const roofMat = fabricMat(F.roof, { sheen: 0.7, sheenColor: 0xffc890, detail: 'knit', detailRep: 2, detailK: 0.55, detailN: 0.9 });
     const roofGeo = puffyBox(slopeLen, 0.24, D + 0.5, 0.11, 14, 0.06);
     const ang = Math.atan2(rise, W / 2);
+    const roofSlabs = [];
     for (const side of [-1, 1]) {
       const r = new THREE.Mesh(roofGeo, roofMat);
       r.rotation.z = -side * ang;
@@ -357,13 +358,43 @@ function buildScene({ mobile }) {
       furOn(r, { length: 0.025, repeat: 0.5 });
       const along = new THREE.Vector3(Math.cos(ang) * -side, Math.sin(ang), 0);
       const nUp = new THREE.Vector3(side * Math.sin(ang), Math.cos(ang), 0);
-      // 屋顶上几道横向绗缝线 + 四周针脚
-      for (const k of [-0.25, 0.08, 0.38]) {
-        const c = new THREE.Vector3(cx, cy, 0).addScaledVector(along, k * slopeLen).addScaledVector(nUp, 0.17);
-        localStitch([c.clone().setZ(-(D + 0.5) / 2 + 0.15), c.clone(), c.clone().setZ((D + 0.5) / 2 - 0.15)], nUp, 0.11, 0.065);
-      }
+      roofSlabs.push({ r, along, nUp, cx, cy });
       const e0 = new THREE.Vector3(cx, cy, 0).addScaledVector(along, -slopeLen / 2 + 0.1).addScaledVector(nUp, 0.13);
       localStitch([e0.clone().setZ(-(D + 0.5) / 2 + 0.1), e0.clone(), e0.clone().setZ((D + 0.5) / 2 - 0.1)], nUp);
+    }
+    // 第七轮：稻草绣屋顶。每片屋顶上横着铺 9 排粗毛线，下一排压着上一排，像一束束稻草被钉线固定住；
+    // 每排贴着屋顶表面（打射线找高度），带一点起伏和捻纹
+    {
+      const thatchMat = fabricMat(S('knit', { color: 0x9a6034, dark: 0x3e2210, period: 6, seed: 81, size: 128, repeat: 1 }), { sheen: 0.7, sheenColor: 0xffc080, detail: 'knots', detailRep: 1 });
+      const thatchMat2 = fabricMat(S('knit', { color: 0x7e4a28, dark: 0x301a0a, period: 6, seed: 82, size: 128, repeat: 1 }), { sheen: 0.7, sheenColor: 0xffc080, detail: 'knots', detailRep: 1 });
+      house.updateMatrixWorld(true);
+      const rc = new THREE.Raycaster();
+      const rowsA = [], rowsB = [];
+      const ZL = (D + 0.5) / 2 - 0.05;
+      for (const { r, along, nUp, cx, cy } of roofSlabs) {
+        const NR = 9;
+        for (let i = 0; i < NR; i++) {
+          const k = -0.47 + (i / (NR - 1)) * 0.9;
+          const pts = [];
+          for (let j = 0; j <= 28; j++) {
+            const z = -ZL + (j / 28) * 2 * ZL;
+            const o = new THREE.Vector3(cx, cy, z).addScaledVector(along, k * slopeLen).addScaledVector(nUp, 0.6);
+            rc.set(o, nUp.clone().negate());
+            const hit = rc.intersectObject(r, false)[0];
+            const base = hit ? hit.point : o.clone().addScaledVector(nUp, -0.45);
+            pts.push(base.addScaledVector(nUp, 0.035 + 0.012 * Math.sin(j * 1.7 + i * 2.3)).addScaledVector(along, 0.012 * Math.sin(j * 0.9 + i)));
+          }
+          const tg = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 56, 0.058 - i * 0.0015, 7, false);
+          const uv = tg.attributes.uv;
+          for (let q = 0; q < uv.count; q++) uv.setXY(q, uv.getX(q) * 14 + uv.getY(q) * 0.8, uv.getY(q));
+          (i % 2 ? rowsB : rowsA).push({ geo: tg, matrix: new THREE.Matrix4() });
+        }
+      }
+      for (const [rows, m] of [[rowsA, thatchMat], [rowsB, thatchMat2]]) {
+        const tm = new THREE.Mesh(mergeGeos(rows), m);
+        house.add(tm);
+        furOn(tm, { length: 0.018, repeat: 0.6, layers: 3 });
+      }
     }
     const ridge = new THREE.Mesh(new THREE.CapsuleGeometry(0.11, D + 0.32, 6, 12).rotateX(Math.PI / 2), roofMat);
     ridge.position.set(0, H + rise + 0.2, 0);
@@ -424,6 +455,50 @@ function buildScene({ mobile }) {
     addWindow(W / 2 + 0.06, 0.6, -0.05, Math.PI / 2, 0.32, 0.4);
     addWindow(-W / 2 - 0.06, 0.6, 0.05, -Math.PI / 2, 0.32, 0.4);
     addWindow(0, H + 0.3, zf - 0.1, 0, 0.2, 0.24);
+    // 第七轮：门和左窗之间一枝爬藤，从地面爬到屋檐，绿叶子加小白花
+    {
+      house.updateMatrixWorld(true);
+      const rc = new THREE.Raycaster();
+      const onWall = (x, y) => { rc.set(new THREE.Vector3(x, y, D), new THREE.Vector3(0, 0, -1)); const h = rc.intersectObject(body, false)[0]; return h ? h.point.clone() : new THREE.Vector3(x, y, D / 2 + 0.05); };
+      const stemMat = fabricMat(S('knit', { color: 0x4e7a2c, dark: 0x1e3a10, period: 5, seed: 83, size: 64, repeat: 1 }), { sheen: 0.5, sheenColor: 0xc0e090 });
+      const leafMat = fabricMat(S('linen', { color: 0x5f9a38, dark: 0x2f5a1a, period: 4, seed: 84, size: 128, repeat: 1 }), { sheen: 0.6, sheenColor: 0xd0f0a0, detail: 'felt', detailRep: 1 });
+      const petMat = fabricMat(S('linen', { color: 0xf6f2e6, dark: 0xcfc6b0, period: 4, seed: 85, size: 128, repeat: 1, fuzz: 0 }), { sheen: 0.6, detail: 'felt', detailRep: 1 });
+      const ctrMat = new THREE.MeshStandardMaterial({ color: 0xe8b830, roughness: 0.8 });
+      const stems = [], leaves = [], pets = [], ctrs = [];
+      const leafGeo = new THREE.SphereGeometry(1, 8, 6), petGeo = new THREE.SphereGeometry(1, 8, 5), ctrGeo = new THREE.SphereGeometry(1, 8, 6);
+      const rnd = (i) => TEX.hash2(i, 31, 7);
+      const vine = (x0, y0, y1, amp, ph, seed, path) => {
+        const pts = [];
+        if (path) for (const [x, y] of path) pts.push(onWall(x, y).add(new THREE.Vector3(0, 0, 0.03)));
+        else for (let i = 0; i <= 14; i++) { const t = i / 14, y = y0 + (y1 - y0) * t; pts.push(onWall(x0 + amp * Math.sin(t * 5.5 + ph) + t * 0.05, y).add(new THREE.Vector3(0, 0, 0.025))); }
+        const c = new THREE.CatmullRomCurve3(pts);
+        stems.push({ geo: new THREE.TubeGeometry(c, 40, 0.014, 5, false), matrix: new THREE.Matrix4() });
+        const NL = Math.round(c.getLength() / 0.034);
+        for (let i = 0; i < NL; i++) {
+          const t = 0.04 + (i / NL) * 0.94, p = c.getPointAt(t), tg = c.getTangentAt(t);
+          const side = i % 2 ? 1 : -1, r1 = rnd(seed * 50 + i);
+          const nrm = new THREE.Vector3(-tg.y, tg.x, 0).normalize();
+          const off = nrm.multiplyScalar(side * (0.05 + 0.025 * r1)).add(new THREE.Vector3(0, 0, 0.015 + 0.01 * r1));
+          const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(0.3, side * 0.35, side * (0.9 + 0.4 * r1) + Math.atan2(tg.x, tg.y)));
+          leaves.push({ geo: leafGeo, matrix: new THREE.Matrix4().compose(p.clone().add(off), q, new THREE.Vector3(0.036 + 0.01 * r1, 0.064 + 0.015 * r1, 0.01)) });
+          if (i % 3 === 1 || (i % 5 === 3)) { // 小白花：五片花瓣 + 黄心
+            const fc = p.clone().add(new THREE.Vector3(-side * 0.045, 0.01, 0.03));
+            for (let k = 0; k < 5; k++) {
+              const a = (k / 5) * Math.PI * 2 + r1;
+              const pq = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0, a));
+              pets.push({ geo: petGeo, matrix: new THREE.Matrix4().compose(fc.clone().add(new THREE.Vector3(Math.cos(a + Math.PI / 2) * -0.028, Math.sin(a + Math.PI / 2) * 0.028, 0)), pq, new THREE.Vector3(0.014, 0.03, 0.006)) });
+            }
+            ctrs.push({ geo: ctrGeo, matrix: new THREE.Matrix4().compose(fc.clone().add(new THREE.Vector3(0, 0, 0.008)), new THREE.Quaternion(), new THREE.Vector3(0.014, 0.014, 0.01)) });
+          }
+        }
+      };
+      vine(0.0, 0.05, H - 0.06, 0.045, 0.0, 1);
+      vine(0.06, 0.25, H * 0.75, 0.035, 2.0, 2);
+      vine(-0.06, 0.1, H * 0.6, 0.04, 4.0, 3);
+      // 一枝从门框左上绕过门顶
+      vine(0, 0, 0, 0, 0, 4, [[0.03, 0.55], [0.08, 0.72], [0.18, 0.82], [0.32, 0.86], [0.46, 0.83], [0.56, 0.74]]);
+      for (const [list, m] of [[stems, stemMat], [leaves, leafMat], [pets, petMat], [ctrs, ctrMat]]) house.add(new THREE.Mesh(mergeGeos(list), m));
+    }
     // 墙角和墙顶的针脚：沿着收进去的接缝
     for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
       const x = sx * (W / 2 - 0.035), z = sz * (D / 2 - 0.035);
@@ -694,7 +769,7 @@ function buildScene({ mobile }) {
   const sc = moon.shadow.camera; sc.left = -7.5; sc.right = 7.5; sc.top = 7.5; sc.bottom = -7.5; sc.near = 1; sc.far = 30;
   moon.shadow.bias = -0.0004; moon.shadow.normalBias = 0.02; moon.shadow.radius = 4; moon.shadow.blurSamples = 10;
   scene.add(moon);
-  const fill = new THREE.DirectionalLight(0x8a7e9c, 0.5);
+  const fill = new THREE.DirectionalLight(0xd09868, 0.55); // 第七轮：镜头这一侧的补光从灰紫换成暖琥珀，往家走的背影不再发灰发紫
   fill.position.set(-4, 3, 8);
   scene.add(fill);
 

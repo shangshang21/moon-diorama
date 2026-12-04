@@ -61,6 +61,69 @@ function furShells(geometry, baseMat, { layers = 6, length = 0.03, repeat = 60, 
   return mesh;
 }
 
+// 小人专用的暖光：一层“灯笼回光”加一圈暖色轮廓光，背光那面不再只吃月光的冷色。
+// 只改小人和小狗的材质，天空和湖面照旧是冷的
+const FIG_WARM = { col: new THREE.Color(1.0, 0.58, 0.28), amb: 0.1, rim: 0.42 };
+function warmFigure(mat, amb = 1, rim = 1) {
+  if (!mat || mat.userData.warm) return mat;
+  mat.userData.warm = true;
+  const prev = mat.onBeforeCompile, key = (mat.customProgramCacheKey && mat.customProgramCacheKey()) || '';
+  const K = new THREE.Vector2(FIG_WARM.amb * amb, FIG_WARM.rim * rim);
+  mat.onBeforeCompile = function (sh, r) {
+    prev && prev.call(this, sh, r);
+    sh.uniforms.uWarmCol = { value: FIG_WARM.col };
+    sh.uniforms.uWarmK = { value: K };
+    sh.fragmentShader = 'uniform vec3 uWarmCol; uniform vec2 uWarmK;\n' + sh.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+      { float ndv = clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0);
+        totalEmissiveRadiance += diffuseColor.rgb * uWarmCol * (uWarmK.x + uWarmK.y * pow(1.0 - ndv, 2.5)); }`);
+  };
+  mat.customProgramCacheKey = () => key + '|warm';
+  return mat;
+}
+
+// 毛线壳层：把网格沿法线往外复制几层，每层只留下织纹里鼓起来的那部分（按贴图亮度当高度），
+// 再撒一点散开的纤维。剪影边上就是一针一针的起伏和一圈细绒，几何面数不变。
+function knitShells(mesh, { layers = 4, length = 0.012, fuzz = 0.35, keep = 0.12 } = {}) {
+  const base = mesh.material;
+  if (!base || !base.map) return null;
+  if (!FUR_TEX) FUR_TEX = TEX.furTexture(256);
+  const m = base.clone();
+  const prev = base.onBeforeCompile, key = (base.customProgramCacheKey && base.customProgramCacheKey()) || '';
+  m.onBeforeCompile = function (sh, r) {
+    prev && prev.call(this, sh, r);
+    sh.uniforms.uShellLen = { value: length };
+    sh.uniforms.uShellN = { value: layers };
+    sh.uniforms.uFur = { value: FUR_TEX };
+    sh.uniforms.uShellK = { value: new THREE.Vector2(fuzz, keep) };
+    sh.vertexShader = 'uniform float uShellLen; uniform float uShellN; varying float vShell;\n' + sh.vertexShader
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        float shellK = (float(gl_InstanceID) + 1.0) / uShellN;
+        transformed += normalize(objectNormal) * uShellLen * shellK;
+        vShell = shellK;`);
+    sh.fragmentShader = 'uniform sampler2D uFur; uniform vec2 uShellK; varying float vShell;\n' + sh.fragmentShader
+      .replace('#include <map_fragment>', `#include <map_fragment>
+        {
+          float lum = dot(sampledDiffuseColor.rgb, vec3(0.3, 0.59, 0.11));
+          float avg = dot(textureLod(map, vMapUv, 12.0).rgb, vec3(0.3, 0.59, 0.11)) + 1e-4;
+          float h = clamp((lum / avg - 0.55) / 0.75, 0.0, 1.0);
+          float fn = textureLod(uFur, vMapUv * 7.0, 0.0).r;
+          float keepIt = h * (1.0 - uShellK.x * 0.5) + (fn - 0.5) * uShellK.x - vShell * 0.92;
+          if (keepIt < uShellK.y) discard;
+          diffuseColor.rgb *= mix(0.86, 1.08, vShell);
+        }`);
+  };
+  m.customProgramCacheKey = () => key + '|knitshell' + layers;
+  const shell = new THREE.InstancedMesh(mesh.geometry, m, layers);
+  const I = new THREE.Matrix4();
+  for (let i = 0; i < layers; i++) shell.setMatrixAt(i, I);
+  shell.castShadow = false; shell.receiveShadow = true;
+  shell.userData.layers = layers;
+  shell.frustumCulled = false;
+  FUR_MESHES.push(shell);
+  mesh.add(shell);
+  return shell;
+}
+
 // 湖面材质：缎面起伏 + 一条竖向的月光带（带里是几道银线绣）
 function satinLakeMat(tex) {
   const m = new THREE.MeshPhysicalMaterial({

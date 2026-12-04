@@ -264,7 +264,7 @@ function buildProps(ctx) {
     for (const m of [t.map, t.normalMap]) { m.repeat.set(ru, rv); m.needsUpdate = true; }
     return fabricMat(t, { sheen: 0.7, sheenColor, normalScale: 1.1, detail: 'knit', detailRep: 2.5, detailK: 0.18, detailN: 0.2 });
   };
-  const creamCable = cableTex(0xf0e4c6, 0x9a8862, 61), pinkCable = cableTex(0xdc8e92, 0x84424a, 62);
+  const creamCable = cableTex(0xf0e4c6, 0x9a8862, 61), pinkCable = cableTex(0xc87a7a, 0x6a3236, 62);
   const pm = {
     sweater: cableMat(creamCable, 1.5, 0.85, 0xfff6e0), sleeve: cableMat(creamCable, 0.5, 0.42, 0xfff6e0),
     coat: cableMat(pinkCable, 1.5, 0.85, 0xffd0d4), coatSleeve: cableMat(pinkCable, 0.5, 0.42, 0xffd0d4),
@@ -365,24 +365,35 @@ function buildProps(ctx) {
     const ribG = (color, dark, seed, sheenColor) => fabricMat(repTex(S('rib', { color, dark, period: 6, seed, size: 128, repeat: 1 }), 1, 1), { sheen: 0.6, sheenColor });
     const M = {
       sweater: cableMat(creamCable, 1.5, 1.6, 0xfff6e0), sleeve: cableMat(creamCable, 0.5, 0.16, 0xfff6e0),
-      coat: cableMat(pinkCable, 1.5, 1.6, 0xffd0d4), coatSleeve: cableMat(pinkCable, 0.5, 0.16, 0xffd0d4),
-      ribCream: ribG(0xeadcba, 0x8c7a56, 71, 0xfff6e0), ribPink: ribG(0xd8868c, 0x7a3a42, 72, 0xffd0d4),
+      coat: cableMat(pinkCable, 1.5, 1.6, 0xffd8c8), coatSleeve: cableMat(pinkCable, 0.5, 0.16, 0xffd8c8),
+      ribCream: ribG(0xeadcba, 0x8c7a56, 71, 0xfff6e0), ribPink: ribG(0xbe7070, 0x62302f, 72, 0xffd8cc),
       beanie: ribG(0xf0e6d0, 0xa89878, 73, 0xfff6e0), scarf: pm.ribRed,
       pants: mats.pants, boot: pm.boot,
       // 脸：细一点的毛呢，几乎看不出织纹（球面 UV 上原来那张会放得很大，像竹篮）
       skin: fabricMat(repTex(S('tweed', { color: 0xf2cba8, dark: 0xe6bc98, alt: 0xf6d8bc, period: 2, seed: 75, size: 128, repeat: 1, fuzz: 0, normal: 0.15 }), 6, 3), { sheen: 0.8, sheenColor: 0xfff0e4, detail: 'felt', detailRep: 3, detailK: 0.2, detailN: 0.2 }),
-      hair: fabricMat(S('knit', { color: 0x6e4428, dark: 0x2e1a0c, period: 7, seed: 76, size: 128, repeat: 3 }), { sheen: 0.5, sheenColor: 0xffb070, detail: 'knots', detailRep: 1 }),
-      girlHair: fabricMat(S('knit', { color: 0xa86a3c, dark: 0x5a3014, period: 7, seed: 74, size: 128, repeat: 3 }), { sheen: 0.5, sheenColor: 0xffb070, detail: 'knots', detailRep: 1 }),
+      hair: fabricMat(S('knit', { color: 0x5c3c28, dark: 0x22140a, period: 7, seed: 76, size: 128, repeat: 3 }), { sheen: 0.5, sheenColor: 0xffb070, detail: 'knots', detailRep: 1 }),
+      girlHair: fabricMat(S('knit', { color: 0x8a5634, dark: 0x40240e, period: 7, seed: 74, size: 128, repeat: 3 }), { sheen: 0.5, sheenColor: 0xffb070, detail: 'knots', detailRep: 1 }),
       eye: mats.black, nose: mats.black, cheek: mats.cheek, button: mats.beanie, dog: mats.dog, dogBrown: mats.dogBrown,
+    };
+    // 哪些布料加毛线壳层：长度是往外鼓的最大距离（小人约 0.7 高），fuzz 是散纤维多少
+    const NOSHELL = new URLSearchParams(location.search).has('noshell');
+    const SHELL = {
+      sweater: { layers: 5, length: 0.014, fuzz: 0.3 }, coat: { layers: 5, length: 0.014, fuzz: 0.3 },
+      sleeve: { layers: 5, length: 0.012, fuzz: 0.3 }, coatSleeve: { layers: 5, length: 0.012, fuzz: 0.3 },
+      ribCream: { layers: 4, length: 0.009, fuzz: 0.35 }, ribPink: { layers: 4, length: 0.009, fuzz: 0.35 },
+      beanie: { layers: 4, length: 0.011, fuzz: 0.35 }, scarf: { layers: 4, length: 0.011, fuzz: 0.4 },
+      hair: { layers: 4, length: 0.008, fuzz: 0.6 }, girlHair: { layers: 4, length: 0.008, fuzz: 0.6 },
+      dog: { layers: 4, length: 0.01, fuzz: 0.7, keep: 0.05 }, dogBrown: { layers: 4, length: 0.01, fuzz: 0.7, keep: 0.05 },
     };
     // 缝线：Blender 打射线量好的折线，照着每隔一小段缝一针
     function seamStitches(node, thick, spacing) {
       let lines; try { lines = JSON.parse(node.userData.seams); } catch { return; }
-      const st = new Stitches();
+      const st = new Stitches(), emb = new Stitches();
       for (const ln of lines) {
         const p = ln.p, P = [], N = [];
         for (let i = 0; i + 5 < p.length; i += 6) { P.push(V3(p[i], p[i + 1], p[i + 2])); N.push(V3(p[i + 3], p[i + 4], p[i + 5])); }
         if (ln.c) { P.push(P[0]); N.push(N[0]); }
+        if (ln.c === 2) { embroid(emb, P, N); continue; }
         let acc = spacing * 0.5;
         for (let i = 0; i < P.length - 1; i++) {
           const a = P[i], b = P[i + 1], seg = a.distanceTo(b);
@@ -393,6 +404,32 @@ function buildProps(ctx) {
         }
       }
       if (st.list.length) node.add(st.build(threadMat, thick));
+      if (emb.list.length) node.add(emb.build(threadMat, thick * 1.6)); // 刺绣线粗一点
+    }
+    // 下摆刺绣：一条细藤（短针）上每隔一段一对 V 字叶子，上下交替，叶子之间一个小结
+    function embroid(st, P, N) {
+      const sp = 0.016, q = new THREE.Vector3(), up = new THREE.Vector3();
+      let acc = 0, k = 0;
+      for (let i = 0; i < P.length - 1; i++) {
+        const a = P[i], b = P[i + 1], seg = a.distanceTo(b);
+        if (seg < 1e-6) continue;
+        const d = b.clone().sub(a).divideScalar(seg);
+        while (acc < seg) {
+          const t = acc / seg, p = a.clone().lerp(b, t), n = N[i].clone().lerp(N[i + 1], t).normalize();
+          up.crossVectors(n, d).normalize();
+          st.add(p, d, n, sp * 0.6); // 藤
+          if (k % 3 === 1) { // 一对 V 字叶子，一上一下交替
+            const sv = (k % 6 === 1) ? 1 : -1;
+            for (const side of [-1, 1]) {
+              const dir = up.clone().multiplyScalar(sv * Math.cos(0.75)).addScaledVector(d, side * Math.sin(0.75));
+              q.copy(p).addScaledVector(dir, 0.013);
+              st.add(q, dir, n, 0.022);
+            }
+          } else if (k % 3 === 2) st.add(p.clone().addScaledVector(up, (k % 6 === 2 ? -1 : 1) * 0.012), up, n, 0.005); // 小结
+          acc += sp; k++;
+        }
+        acc -= seg;
+      }
     }
     function take(kind, thick, spacing) {
       const g = FIGS.scene.getObjectByName(kind);
@@ -400,12 +437,19 @@ function buildProps(ctx) {
       g.parent && g.parent.remove(g);
       g.position.set(0, 0, 0);
       const seamNodes = [];
+      const shellOn = [];
       g.traverse((o) => {
-        if (o.isMesh) { o.material = M[o.material.name] || o.material; }
+        if (o.isMesh && !o.isInstancedMesh) {
+          const nm = o.material.name;
+          o.material = warmFigure(M[nm] || o.material);
+          if (SHELL[nm]) shellOn.push([o, SHELL[nm]]);
+        }
         if (o.userData && o.userData.seams) seamNodes.push(o);
       });
       for (const o of seamNodes) seamStitches(o, thick, spacing);
       shadowAll(g);
+      // 毛线壳层在 shadowAll 之后加，壳层不投影
+      if (!NOSHELL) for (const [o, opt] of shellOn) knitShells(o, { ...opt, layers: mobile ? Math.max(2, opt.layers - 2) : opt.layers });
       return g;
     }
     function rig(kind) {
@@ -438,16 +482,28 @@ function buildProps(ctx) {
   girl.parts.armL.add(lamp);
   girl.parts.armL.rotation.z = -0.3; girl.parts.armL.rotation.x = -0.45;
   {
-    const l = new THREE.Group(); l.position.y = -0.1; lamp.add(l);
-    l.add(mesh(new THREE.BoxGeometry(0.07, 0.09, 0.07), mats.glass));
-    for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) l.add(mesh(new THREE.BoxGeometry(0.014, 0.11, 0.014), mats.iron, sx * 0.038, 0, sz * 0.038));
-    l.add(mesh(new THREE.ConeGeometry(0.065, 0.05, 4).rotateY(Math.PI / 4), mats.iron, 0, 0.07, 0));
-    l.add(mesh(new THREE.TorusGeometry(0.02, 0.005, 5, 10), mats.iron, 0, 0.11, 0));
+    // 第七轮：灯笼做大，照概念图的样子：六角玻璃身、深色铁框、每面一个 X 形窗格、圆顶、提环、底座
+    const l = new THREE.Group(); l.position.y = -0.135; lamp.add(l);
+    const GR = 0.05, GH = 0.12;
+    l.add(mesh(new THREE.CylinderGeometry(GR, GR, GH, 6), mats.glass));
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      l.add(mesh(new THREE.BoxGeometry(0.011, GH + 0.01, 0.011), mats.iron, Math.sin(a) * GR, 0, Math.cos(a) * GR));
+      const fa = a + Math.PI / 6, fr = GR * Math.cos(Math.PI / 6) + 0.002;
+      for (const sg of [1, -1]) {
+        const bar = mesh(new THREE.BoxGeometry(0.005, Math.hypot(GH, GR) * 0.92, 0.004), mats.iron, Math.sin(fa) * fr, 0, Math.cos(fa) * fr);
+        bar.rotation.set(0, fa, sg * Math.atan2(GR, GH)); l.add(bar);
+      }
+    }
+    l.add(mesh(new THREE.CylinderGeometry(GR + 0.012, GR + 0.008, 0.016, 6), mats.iron, 0, GH / 2 + 0.006, 0));
+    l.add(mesh(new THREE.SphereGeometry(GR + 0.006, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2), mats.iron, 0, GH / 2 + 0.012, 0));
+    l.add(mesh(new THREE.TorusGeometry(0.026, 0.005, 6, 14), mats.iron, 0, GH / 2 + 0.085, 0));
+    l.add(mesh(new THREE.CylinderGeometry(GR + 0.01, GR + 0.014, 0.018, 6), mats.iron, 0, -GH / 2 - 0.008, 0));
     lamp.userData.l = l;
   }
-  const girlLight = new THREE.PointLight(0xffa040, 1.8, 2.6, 1.6);
+  const girlLight = new THREE.PointLight(0xff9a3c, 2.8, 3.6, 1.3); // 第七轮：灯笼照得更远，两个人的后背都染上暖色
   lamp.add(girlLight);
-  girlLight.position.y = -0.1;
+  girlLight.position.y = -0.135;
   // 脚底一块柔和的接触阴影，让人和狗踩在地上
   const blobTex = (() => { const c = TEX.makeCanvas(64, 64), x = c.getContext('2d'); const g = x.createRadialGradient(32, 32, 2, 32, 32, 31); g.addColorStop(0, 'rgba(0,0,0,0.55)'); g.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = g; x.fillRect(0, 0, 64, 64); const t = new THREE.CanvasTexture(c); return t; })();
   const blob = (w, d) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: blobTex, transparent: true, depthWrite: false })); m.renderOrder = 1; return m; };
@@ -570,7 +626,7 @@ function buildProps(ctx) {
     if (boy.parts.scarf) boy.parts.scarf.rotation.x = (boy.parts.scarfBase ?? 0.25) + Math.sin(phase * 2 + 0.6) * 0.06 * mv + Math.sin(t * 1.1) * 0.03;
     boy.parts.armR.rotation.x = -Math.sin(phase) * sw * 0.6;
     lamp.userData.l.rotation.z = Math.sin(t * 1.7) * 0.25; lamp.userData.l.rotation.x = Math.sin(t * 1.3 + 1) * 0.15;
-    girlLight.intensity = 1.8 * (1 + 0.06 * Math.sin(t * 9.1) + 0.04 * Math.sin(t * 14.3));
+    girlLight.intensity = 2.8 * (1 + 0.06 * Math.sin(t * 9.1) + 0.04 * Math.sin(t * 14.3));
     // 小狗跟在后面一点、偏一侧
     const du = (0.75 / PL) * (st.moving ? st.dir : (st.dir > 0 ? 1 : -1) * (1 - 2 * st.turn));
     const dp = posOn(st.u - du);

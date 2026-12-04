@@ -52,9 +52,9 @@ def mat(name, rgb, rough=0.9, sheen=0.6, emit=None):
 
 for n, c, r in [
     ('sweater', 0xeee2c4, 0.95), ('sleeve', 0xeee2c4, 0.95), ('ribCream', 0xe6d8b6, 0.95),
-    ('coat', 0xd98a8e, 0.95), ('coatSleeve', 0xd98a8e, 0.95), ('ribPink', 0xd07e84, 0.95),
+    ('coat', 0xc8806e, 0.95), ('coatSleeve', 0xc8806e, 0.95), ('ribPink', 0xbe7466, 0.95),
     ('scarf', 0xc42a22, 0.9), ('pants', 0x5e3c26, 0.95), ('boot', 0x6a4428, 0.85),
-    ('skin', 0xf2cba8, 0.8), ('hair', 0x6b4226, 0.95), ('girlHair', 0x8a5230, 0.95), ('beanie', 0xefe4cc, 0.95),
+    ('skin', 0xf2cba8, 0.8), ('hair', 0x553624, 0.95), ('girlHair', 0x7a4a2c, 0.95), ('beanie', 0xefe4cc, 0.95),
     ('eye', 0x1a1210, 0.3), ('cheek', 0xe87a7a, 0.9), ('button', 0xf4ead4, 0.6),
     ('dog', 0xf0e6d4, 0.95), ('dogBrown', 0x9a5a30, 0.95), ('nose', 0x1a1210, 0.4),
 ]:
@@ -206,7 +206,7 @@ def finish(name, bm, names, parent=None, loc=(0, 0, 0), seams=None, smooth=True)
             for p, nrm in pl:
                 q = Vector(p) - Vector(loc) if False else Vector(p)
                 flat += [round(q.x, 4), round(q.z, 4), round(-q.y, 4), round(nrm.x, 3), round(nrm.z, 3), round(-nrm.y, 3)]
-            if len(flat) >= 12: lines.append({'c': 1 if closed else 0, 'p': flat})
+            if len(flat) >= 12: lines.append({'c': int(closed), 'p': flat})  # c=2：下摆刺绣（网页里绣成叶子藤）
         ob['seams'] = json.dumps(lines)
     return ob
 
@@ -246,6 +246,7 @@ def person(kind):
         seams.append((False, ray_line(bvh, [((0, 0, z), (sx, 0, 0)) for z in zs], 0.002)))
     ring = lambda z: ray_line(bvh, [((0, 0, z), (cos(a), sin(a), 0)) for a in [2 * pi * k / 64 for k in range(64)]], 0.002)
     seams.append((True, ring(zh + (0.012 if girl else 0.0))))
+    if girl: seams.append((2, ring(zh + 0.036)))  # 第七轮：下摆上方一圈白色叶子藤刺绣
     body = bm
     # 罗纹边：贴着身体表面一圈（打射线量出每个角度的半径）
     def band(z0, z1, off, matname, nring=5, nseg=56):
@@ -355,7 +356,8 @@ def person(kind):
     # 发际线：前面在眉毛上，两侧到耳朵，后面到脖子
     def hairline(ph):
         f = (1 + cos(ph)) / 2
-        return -0.5 + 0.78 * f ** 1.6
+        # 第七轮：后脑的头发一直盖到后颈（原来停在 -0.5，后面露出一圈光头皮）
+        return -0.98 + 1.26 * f ** 1.6
     def hair_cap(matname, el_top=pi / 2, scale=1.012):
         cap = sphere(R * scale, 36, 22, HS, tuple(HC))
         kill = []
@@ -421,25 +423,27 @@ def person(kind):
             brim.append(Vector((d.x * R * HS[0], d.y * R * HS[1], d.z * R * HS[2])) * 1.03 + HC + Vector((0, 0, -0.006)))
         bt = sweep(brim, 0.027, n=12, closed=True, aspect=0.5, ref=Vector((0, 0, 1)))
         set_mat(bt, 'beanie', n5); append(head, bt)
-        # 两条麻花辫：三股真的编起来，从耳后垂到肩膀，末端一小撮
-        for sx in (-1, 1):
-            a0 = Vector((sx * 0.118, 0.06, HC.z - 0.06)); a1 = Vector((sx * 0.13, 0.1, HC.z - 0.30))
-            for j in range(3):
-                pts = []
-                for i in range(25):
-                    t = i / 24
-                    c = a0.lerp(a1, t) + Vector((sx * 0.02 * sin(pi * t), 0.02 * sin(pi * t), 0))
-                    ph = t * 4 * pi + j * 2 * pi / 3
-                    w = 0.022 * (1 - 0.3 * t)
-                    pts.append(c + Vector((w * sin(ph), w * 0.6 * sin(2 * ph), 0)))
-                br = sweep(pts, lambda t: 0.017 * (1 - 0.3 * t), n=6, ply=0.1, plyFreq=300)
-                set_mat(br, 'girlHair', n5); append(head, br)
-            tie = sweep([a1 + Vector((0, 0, 0.006)), a1 + Vector((0, 0, -0.008))], 0.02, n=10)
-            set_mat(tie, 'ribPink', n5); append(head, tie)
-            for j in range(5):
-                q = a1 + Vector((sx * 0.004 * (j - 2), 0.004 * (j % 2), -0.01))
-                tf = sweep([q, q + Vector((sx * 0.006 * (j - 2), 0.006, -0.035))], 0.007, n=5)
-                set_mat(tf, 'girlHair', n5); append(head, tf)
+        # 第七轮：一条粗麻花辫从后颈垂到后背中间（概念图背影就是这一条），三股真的编起来
+        ctrl = [Vector((0, 0.128, 0.07)), Vector((0, 0.15, 0.0)), Vector((0, 0.158, -0.06)), Vector((0, 0.17, -0.13)), Vector((0, 0.18, -0.19))]
+        def along(t):
+            x = t * (len(ctrl) - 1); i = min(int(x), len(ctrl) - 2); f = x - i
+            return ctrl[i].lerp(ctrl[i + 1], f)
+        for j in range(3):
+            pts = []
+            for i in range(41):
+                t = i / 40
+                ph = t * 5 * pi + j * 2 * pi / 3
+                w = 0.028 * (1 - 0.35 * t)
+                pts.append(along(t) + Vector((w * sin(ph), w * 0.55 * sin(2 * ph), 0)))
+            br = sweep(pts, lambda t: 0.021 * (1 - 0.35 * t), n=7, ply=0.1, plyFreq=320)
+            set_mat(br, 'girlHair', n5); append(head, br)
+        a1 = ctrl[-1]
+        tie = sweep([a1 + Vector((0, 0, 0.007)), a1 + Vector((0, 0, -0.009))], 0.02, n=10)
+        set_mat(tie, 'ribPink', n5); append(head, tie)
+        for j in range(7):
+            q = a1 + Vector((0.004 * (j - 3), 0.003 * (j % 2), -0.012))
+            tf = sweep([q, q + Vector((0.005 * (j - 3), 0.008 * (j % 2), -0.04))], 0.0075, n=5)
+            set_mat(tf, 'girlHair', n5); append(head, tf)
     ho = finish(kind + '_head', head, n5, root, loc=(0, 0, 0.47))
     return root
 
