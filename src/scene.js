@@ -585,7 +585,7 @@ function buildScene({ mobile }) {
 
   // ---- 星星穹顶、布月亮、毛毡小山（围着整张桌子，转到哪边都在）----
   const DOME_R = 12;
-  let hillsRef = [];
+  let hillsRef = [], starsRef = null;
   {
     const sky = TEX.skyTexture(mobile ? 1024 : 2048, mobile ? 512 : 1024);
     const dome = new THREE.Mesh(new THREE.SphereGeometry(DOME_R, 64, 24, 0, Math.PI * 2, 0, Math.PI / 2),
@@ -638,9 +638,12 @@ function buildScene({ mobile }) {
       const s = 0.18 + TEX.hash2(i, 3, 90) * 0.22;
       const q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(pos, new THREE.Vector3(0, y * 0.6, 0), new THREE.Vector3(0, 1, 0)));
       q.multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(0, Math.PI, TEX.hash2(i, 4, 90) * 0.4)));
-      list.push({ geo: sg, matrix: new THREE.Matrix4().compose(pos, q, new THREE.Vector3(s, s, s * 0.6)) });
+      list.push({ pos, matrix: new THREE.Matrix4().compose(pos, q, new THREE.Vector3(s, s, s * 0.6)) });
     }
-    const stars = new THREE.Mesh(mergeGeos(list), starMat);
+    // 一个实例化网格；靠近镜头那半圈的星星每帧缩成 0（不然手机竖屏时会飘在布块前面）
+    const stars = new THREE.InstancedMesh(sg, starMat, list.length);
+    list.forEach((it, i) => stars.setMatrixAt(i, it.matrix));
+    stars.userData.list = list; starsRef = stars;
     root.add(stars);
     updaters.push((t) => { starMat.emissiveIntensity = 0.5 + 0.12 * Math.sin(t * 1.7); });
   }
@@ -768,6 +771,11 @@ function buildScene({ mobile }) {
     // 镜头在穹顶外面时，靠近镜头那半圈小山会挡在画面下方，藏起来
     const cx = camera.position.x, cz = camera.position.z;
     for (const h of hillsRef) h.userData.st.visible = h.visible = h.position.x * cx + h.position.z * cz < 0.35 * Math.hypot(cx, cz) * Math.hypot(h.position.x, h.position.z) || false;
+    if (starsRef) {
+      const Z = starsRef.userData.zero || (starsRef.userData.zero = new THREE.Matrix4().makeScale(0, 0, 0));
+      starsRef.userData.list.forEach((it, i) => starsRef.setMatrixAt(i, it.pos.x * cx + it.pos.z * cz < 0.2 * Math.hypot(cx, cz) * Math.hypot(it.pos.x, it.pos.z) ? it.matrix : Z));
+      starsRef.instanceMatrix.needsUpdate = true;
+    }
   }
 
   return { scene, updaters, beforeRender, onTap, fireflies: ffMat, moon, warmLights, stitchCount };

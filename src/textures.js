@@ -138,7 +138,40 @@ function swatch(kind, opt) {
   const p = opt.period || 6;
   const P = paint(size, size, (x, y, o) => {
     let col, h;
-    if (kind === 'knit') {
+    if (kind === 'cable') {
+      // 麻花针织：每一组 = 两列罗纹 + 一股两根交叉的麻花 + 反针底（横向小鼓包）
+      const C = opt.cell || 64, T = opt.twist || 56;
+      const lx = ((x % C) + C) % C, cx = C / 2;
+      const kk = knit(x, y, opt.period || 5);
+      const kh = kk.h, kid = kk.id;
+      const ph = (y / T) * Math.PI * 2;
+      const A = C * 0.12, sw = C * 0.15;
+      const x1 = cx + A * Math.sin(ph), x2 = cx - A * Math.sin(ph);
+      const prof = (d) => { const e = 1 - (d / sw) ** 2; return e > 0 ? Math.pow(e, 0.6) : 0; };
+      // 交叉点在 y = k·T/2，谁压在上面一次一换
+      const kc = Math.round(y / (T / 2)), dc = (y - kc * T / 2) / (T * 0.17);
+      const cw = Math.exp(-dc * dc), s1 = (kc & 1) ? -1 : 1;
+      const h1 = prof(lx - x1) * (1 + 0.5 * cw * s1), h2 = prof(lx - x2) * (1 - 0.5 * cw * s1);
+      let hh = Math.max(h1, h2);
+      hh = hh > 0 ? 0.35 + hh * (0.72 + 0.3 * kh) : 0;
+      // 两侧罗纹（两列凸起的下针）
+      const re = Math.min(lx, C - lx), rp = C * 0.075;
+      if (re < rp * 2) { const f = (re % rp) / rp; hh = Math.max(hh, Math.pow(Math.sin(Math.PI * f), 0.7) * (0.55 + 0.35 * kh)); }
+      // 反针底：一排排横向小鼓包
+      const purl = 0.12 + 0.16 * Math.pow(Math.abs(Math.sin(Math.PI * y / 3.2 + vnoise(x * 0.3, y * 0.2, s) * 2)), 0.8);
+      h = Math.max(hh, purl);
+      const jit = (hash2(kid, 0, s) - 0.5) * 0.1;
+      col = mix3(dark, base, clamp01(0.18 + 0.75 * h / 1.3));
+      col = mix3(col, jit > 0 ? [255, 255, 255] : [0, 0, 0], Math.abs(jit));
+      h *= 2.6;
+    } else if (kind === 'rib') {
+      // 1×1 罗纹：凸起的下针列和凹下去的上针列交替（袖口、下摆、帽檐）
+      const kk = knit(x, y, p);
+      const ci = Math.floor(x / p);
+      if (ci % 2 === 0) { h = 0.4 + kk.h; col = mix3(dark, base, 0.4 + 0.6 * kk.h); }
+      else { h = 0.15 + 0.15 * Math.abs(Math.sin(Math.PI * y / (p * 0.5))); col = mix3(dark, base, 0.2); }
+      h *= 2.2;
+    } else if (kind === 'knit') {
       const k = knit(x, y, p);
       const jit = (hash2(k.id, 0, s) - 0.5) * 0.12;
       col = mix3(dark, base, 0.35 + 0.65 * k.h);

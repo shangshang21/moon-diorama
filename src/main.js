@@ -35,6 +35,13 @@ function resize() {
   // 竖屏：视角放宽一点，再按需要的水平视野把相机拉远，整块布才放得进画面
   const a = w / h;
   camera.fov = a < 1 ? 40 : 30;
+  // 竖屏（手机）：镜头抬高一点、近一点，布块在竖直方向占得更满，下面少一截空桌面；手指动过以后就不再改
+  if (!view.touched) {
+    const portrait = a < 1;
+    view.pitch = ((portrait ? 33 : 23) * Math.PI) / 180;
+    view.dist = portrait ? 12.8 : 14.5;
+    target.set(portrait ? -0.1 : 0.0, portrait ? 1.1 : 0.6, portrait ? -0.2 : -0.4);
+  }
   const needHalfTan = Math.tan((15 * Math.PI) / 180) * 1.5; // 横屏 3:2 时的水平半视角
   distScale = a < 1.5 ? Math.max(1, (needHalfTan / (Math.tan((camera.fov * Math.PI) / 360) * a)) * 0.7) : 1;
   camera.updateProjectionMatrix();
@@ -61,6 +68,7 @@ function start() {
     if (!pointers.has(e.pointerId)) return;
     const [px, py] = pointers.get(e.pointerId);
     pointers.set(e.pointerId, [e.clientX, e.clientY]);
+    view.touched = true;
     if (pointers.size === 1) {
       view.az -= (e.clientX - px) * 0.006;
       view.pitch = Math.min(1.2, Math.max(0.3, view.pitch + (e.clientY - py) * 0.004));
