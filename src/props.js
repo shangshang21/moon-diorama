@@ -571,13 +571,15 @@ function buildProps(ctx) {
   // 脚底一块柔和的接触阴影，让人和狗踩在地上
   const blobTex = (() => { const c = TEX.makeCanvas(64, 64), x = c.getContext('2d'); const g = x.createRadialGradient(32, 32, 2, 32, 32, 31); g.addColorStop(0, 'rgba(0,0,0,0.55)'); g.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = g; x.fillRect(0, 0, 64, 64); const t = new THREE.CanvasTexture(c); return t; })();
   const blob = (w, d) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: blobTex, transparent: true, depthWrite: false })); m.renderOrder = 1; return m; };
-  const pairBlob = blob(1.3, 0.8), dogBlob = blob(0.6, 0.8);
+  // 第十一轮：照概念图缩小人和狗（对齐机位里概念图的人头宽约是第十轮的 0.63），岛才显得大
+  const FIG_S = 1.65, DOG_S = 1.6, FK = FIG_S / 2.6;
+  const pairBlob = blob(1.3 * FK, 0.8 * FK), dogBlob = blob(0.6 * FK, 0.8 * FK);
   root.add(pairBlob, dogBlob);
   const pair = new THREE.Group();
   const SPREAD = GF ? 0.22 : 0.15; // 布偶小人身子宽，两人站开一点
   boy.g.position.x = SPREAD; girl.g.position.x = -SPREAD;
   pair.add(boy.g, girl.g);
-  pair.scale.setScalar(2.6); // 第九轮：照概念图放大（概念图里两个人差不多有门的两倍高）
+  pair.scale.setScalar(FIG_S);
   root.add(pair);
 
   // 小狗：米白布偶，背上一大块棕斑、一只眼睛一圈棕，耳朵下垂，尾巴翘起来；
@@ -642,7 +644,7 @@ function buildProps(ctx) {
       else if (n.startsWith('leg')) dparts['leg' + (c.position.x > 0 ? 1 : -1) + (c.position.z > 0 ? 1 : -1)] = c;
     }
   }
-  dog.scale.setScalar(2.5);
+  dog.scale.setScalar(DOG_S);
   root.add(dog);
 
   // ---- 沿小路走：从前沿走到门口，停一下转身，再走回来 ----
@@ -692,13 +694,13 @@ function buildProps(ctx) {
     lamp.userData.l.rotation.z = Math.sin(t * 1.7) * 0.25; lamp.userData.l.rotation.x = Math.sin(t * 1.3 + 1) * 0.15;
     girlLight.intensity = 2.8 * (1 + 0.06 * Math.sin(t * 9.1) + 0.04 * Math.sin(t * 14.3));
     // 小狗跟在后面一点、偏一侧
-    const du = (1.05 / PL) * (st.moving ? st.dir : (st.dir > 0 ? 1 : -1) * (1 - 2 * st.turn));
+    const du = (1.05 * FK / PL) * (st.moving ? st.dir : (st.dir > 0 ? 1 : -1) * (1 - 2 * st.turn));
     const dp = posOn(st.u - du);
     const sideV = V3(Math.cos(yaw), 0, -Math.sin(yaw));
-    dog.position.copy(dp).addScaledVector(sideV, 0.6 + 0.15 * Math.sin(t * 0.4));
+    dog.position.copy(dp).addScaledVector(sideV, (0.6 + 0.15 * Math.sin(t * 0.4)) * FK);
     dog.position.y = groundY(dog.position.x, dog.position.z) + 0.02 + (st.moving ? Math.abs(Math.sin(t * 9)) * 0.02 : 0);
     { const db = Math.abs(Math.sin(t * 9)), dq = st.moving ? (1 - db) * 0.05 : 0.008 * Math.sin(t * 2.6);
-      dog.scale.set(2.5 * (1 + dq * 0.5), 2.5 * (1 - dq), 2.5 * (1 + dq * 0.3)); }
+      dog.scale.set(DOG_S * (1 + dq * 0.5), DOG_S * (1 - dq), DOG_S * (1 + dq * 0.3)); }
     const look = pair.position.clone().sub(dog.position);
     dog.rotation.y = Math.atan2(look.x, look.z);
     dparts.tail.rotation.z = Math.sin(t * 14) * 0.55;

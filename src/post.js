@@ -9,7 +9,7 @@ const COC_GLSL = `
 uniform vec4 uFocus; // x: 焦点 y, y: 清晰带半宽, z: 过渡宽度, w: 下方（近处）增益
 float cocAt(vec2 uv){
   float dy = uv.y - uFocus.x;
-  float dx = (uv.x - 0.5) * 0.55;
+  float dx = (uv.x - 0.5) * 0.3; // 第十一轮：左右两角少糊
   float d = length(vec2(dx, dy * (dy < 0.0 ? uFocus.w : 0.62)));
   return clamp((d - uFocus.y) / uFocus.z, 0.0, 1.0);
 }`;
@@ -23,7 +23,7 @@ function makePost(renderer, { mobile }) {
   quad.frustumCulled = false;
   const mat = (frag, uniforms) => new THREE.ShaderMaterial({ vertexShader: POST_VERT, fragmentShader: frag, uniforms, depthTest: false, depthWrite: false });
 
-  const focus = { value: new THREE.Vector4(0.46, 0.2, 0.3, 0.9) }; // 第十轮：清晰带窄一点、过渡快一点，像微距镜头拍桌上的模型
+  const focus = { value: new THREE.Vector4(0.48, 0.36, 0.34, 0.75) }; // 第十一轮：清晰带放宽、近处增益降低，只让最远和最前沿轻微虚
 
   // 1) 降到一半分辨率（顺便 4 点平均）
   const mDown = mat(`varying vec2 vUv; uniform sampler2D tSrc; uniform vec2 uTexel;
@@ -113,7 +113,7 @@ function makePost(renderer, { mobile }) {
     const dofOn = opts.dof !== false && (opts.dofScale ?? 1) > 0;
     if (dofOn) {
       mDof.uniforms.tSrc.value = T.half.texture; mDof.uniforms.uTexel.value.set(1 / T.half.width, 1 / T.half.height);
-      mDof.uniforms.uMaxR.value = (T.half.height / 540) * 10 * (opts.dofScale ?? 1);
+      mDof.uniforms.uMaxR.value = (T.half.height / 540) * 6 * (opts.dofScale ?? 1);
       pass(mDof, T.dof);
     }
     mComp.uniforms.uDofOn.value = dofOn ? 1 : 0;
