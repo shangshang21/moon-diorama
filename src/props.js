@@ -334,7 +334,7 @@ function buildProps(ctx) {
     beanie: fabricMat(S('rib', { color: 0xf0e6d0, dark: 0xa89878, period: 7, seed: 66, size: 128, repeat: 3 }), { sheen: 0.6, sheenColor: 0xfff6e0 }),
     boot: fabricMat(S('linen', { color: 0x6a4428, dark: 0x3a2214, period: 4, seed: 67, size: 128, repeat: 2 }), { sheen: 0.5, sheenColor: 0xffc890, detail: 'felt', detailRep: 1.5 }),
   };
-  const threadMat = new THREE.MeshPhysicalMaterial({ color: 0xf6ecd4, roughness: 0.7, sheen: 1, sheenColor: new THREE.Color(0xffffff) });
+  const threadMat = new THREE.MeshPhysicalMaterial({ color: 0xf6ecd4, roughness: 0.7, sheen: 1, sheenColor: new THREE.Color(0xffffff), ...TEX.plyTexture() });
   const darkThread = new THREE.MeshPhysicalMaterial({ color: 0x4a2c1a, roughness: 0.8, sheen: 0.5, sheenColor: new THREE.Color(0xffc890) });
   const band = (r0, r1, y0, y1, opt) => plush([[r0, y0], [r1, y0 + 0.006], [r1 + 0.004, (y0 + y1) / 2], [r1, y1 - 0.006], [r0, y1]], { steps: 12, ...opt });
 
@@ -351,7 +351,7 @@ function buildProps(ctx) {
       const bs = new Stitches(), ring = [];
       for (let q = 0; q < 40; q++) { const a = (q / 40) * Math.PI * 2; ring.push(V3(Math.sin(a) * 0.058, -0.164, 0.018 + Math.cos(a) * 0.058 * 1.28)); }
       bs.along(ring, (p) => V3(p.x, 0, (p.z - 0.018) / 1.6).normalize(), 0.022, 0.011, 0.004, true);
-      leg.add(bs.build(threadMat, 0.42));
+      leg.add(bs.build(threadMat, 0.42, 0.3));
       g.add(leg); parts[sx < 0 ? 'legL' : 'legR'] = leg;
     }
     // 身体：圆鼓鼓的布偶躯干，左右两条侧缝；男孩麻花毛衣 + 罗纹下摆，女孩粉色麻花毛衣裙
@@ -412,7 +412,7 @@ function buildProps(ctx) {
       head.add(hair);
       furOn(hair, { length: 0.006, repeat: 0.6, droop: 0.6, layers: 3 });
     }
-    g.add(st.build(threadMat, 0.5));
+    g.add(st.build(threadMat, 0.5, 0.3));
     shadowAll(g);
     return { g, parts };
   }
@@ -449,6 +449,7 @@ function buildProps(ctx) {
       dog: { layers: 4, length: 0.01, fuzz: 0.7, keep: 0.05 }, dogBrown: { layers: 4, length: 0.01, fuzz: 0.7, keep: 0.05 },
     };
     // 缝线：Blender 打射线量好的折线，照着每隔一小段缝一针
+    const LIFT = 0.008; // 第十轮：针脚浮到毛线壳层外面（壳层约 0.014），不然只露出一截截碎线头
     function seamStitches(node, thick, spacing) {
       let lines; try { lines = JSON.parse(node.userData.seams); } catch { return; }
       const st = new Stitches(), emb = new Stitches();
@@ -462,12 +463,12 @@ function buildProps(ctx) {
           const a = P[i], b = P[i + 1], seg = a.distanceTo(b);
           if (seg < 1e-6) continue;
           const d = b.clone().sub(a).divideScalar(seg);
-          while (acc < seg) { const t = acc / seg; st.add(a.clone().lerp(b, t), d, N[i].clone().lerp(N[i + 1], t), spacing * 0.55); acc += spacing; }
+          while (acc < seg) { const t = acc / seg, nn = N[i].clone().lerp(N[i + 1], t).normalize(); st.add(a.clone().lerp(b, t).addScaledVector(nn, LIFT), d, nn, spacing * 0.7); acc += spacing; }
           acc -= seg;
         }
       }
-      if (st.list.length) node.add(st.build(threadMat, thick));
-      if (emb.list.length) node.add(emb.build(threadMat, thick * 1.6)); // 刺绣线粗一点
+      if (st.list.length) node.add(st.build(threadMat, thick * 1.35, 0.3)); // 第十轮：衣服接缝的线粗一点，盖过毛线壳层
+      if (emb.list.length) node.add(emb.build(threadMat, thick * 1.0, 0.15)); // 刺绣线粗一点；针很短，两头不往下弯
     }
     // 下摆刺绣：一条细藤（短针）上每隔一段一对 V 字叶子，上下交替，叶子之间一个小结
     function embroid(st, P, N) {
@@ -478,7 +479,7 @@ function buildProps(ctx) {
         if (seg < 1e-6) continue;
         const d = b.clone().sub(a).divideScalar(seg);
         while (acc < seg) {
-          const t = acc / seg, p = a.clone().lerp(b, t), n = N[i].clone().lerp(N[i + 1], t).normalize();
+          const t = acc / seg, n = N[i].clone().lerp(N[i + 1], t).normalize(), p = a.clone().lerp(b, t).addScaledVector(n, LIFT);
           up.crossVectors(n, d).normalize();
           st.add(p, d, n, sp * 0.6); // 藤
           if (k % 3 === 1) { // 一对 V 字叶子，一上一下交替
@@ -597,7 +598,7 @@ function buildProps(ctx) {
     const patch2 = mesh(ball(0.036, 1, 0.45, 1.1, 12), mats.dogBrown, -0.052, 0.222, 0.07); patch2.rotation.z = 0.75; dog.add(patch2);
     // 胸口一撮白
     dog.add(mesh(ball(0.05, 1, 1.1, 0.7, 12), mats.dog, 0, 0.17, 0.12));
-    dog.add(ds.build(threadMat, 0.42));
+    dog.add(ds.build(threadMat, 0.42, 0.3));
     const head = new THREE.Group(); head.position.set(0, 0.28, 0.15); dog.add(head); dparts.head = head;
     head.add(mesh(ball(0.08, 1.05, 0.95, 1, 20), mats.dog));
     head.add(mesh(ball(0.044, 1.05, 0.78, 1.12, 14), mats.dog, 0, -0.03, 0.068)); // 嘴
@@ -609,7 +610,7 @@ function buildProps(ctx) {
     // 头顶一道缝，从额头到后脑
     const crown = []; for (let a = -0.3; a <= 1.25; a += 0.1) crown.push(V3(0, Math.cos(a) * 0.08 * 0.95, Math.sin(a) * 0.08));
     hs.along(crown, (p) => p.clone().normalize(), 0.018, 0.01, 0.004);
-    head.add(hs.build(threadMat, 0.36));
+    head.add(hs.build(threadMat, 0.36, 0.3));
     for (const sx of [-1, 1]) {
       head.add(mesh(ball(0.012), mats.black, sx * 0.032, 0.018, 0.075));
       // 垂耳：长椭球挂在头两侧，往下垂、往外翻一点

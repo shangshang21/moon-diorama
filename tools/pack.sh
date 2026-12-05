@@ -16,7 +16,7 @@ from PIL import Image
 for f in sorted(os.listdir('assets/raw')):
     if not f.endswith('.png'): continue
     im = Image.open(os.path.join('assets/raw', f)).convert('RGB')
-    if '-light' in f: im = im.resize((im.width // 2, im.height // 2), Image.LANCZOS)  # 暖光很柔，一半分辨率就够
+    if '-light' in f or f == 'scene-lm.png': im = im.resize((im.width // 2, im.height // 2), Image.LANCZOS)  # 暖光很柔，一半分辨率就够
     out = os.path.join('assets', f[:-4] + '.webp')
     im.save(out, 'WEBP', quality=86, method=6)
     print(out, im.size, os.path.getsize(out) // 1024, 'KB')

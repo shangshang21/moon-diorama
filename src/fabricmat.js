@@ -5,6 +5,9 @@
 // 3) 缎带湖面：顶点按几道正弦起伏（慢慢动），反射里加一道月亮的倒影
 // ---------------------------------------------------------------
 let DETAIL = null;
+let WOOD_CC0 = null;
+// 第十轮：整场烘焙的俯视光照图（tools/blender/scene_bake.py）：地面、布垫、桌面共用一张
+let SCENE_LM = null; // 第十轮：Poly Haven 的胡桃木桌面（wood_table_001，CC0）
 let WOOD = null; // Codex 画的胡桃木桌面（彩色） // { knit, cotton, felt }：每项 { map, normal }
 
 function addDetail(mat, kind, repeat = 8, k = 0.55, kn = 0.6) {
@@ -134,13 +137,14 @@ function satinLakeMat(tex) {
   const m = new THREE.MeshPhysicalMaterial({
     // 第九轮：照概念图，湖是一大块深藏青缎子，褶子大、褶尖上有亮光
     color: 0x1c2c62, map: tex.map, normalMap: tex.normalMap, roughness: 0.32, metalness: 0,
-    sheen: 0.8, sheenColor: new THREE.Color(0x6a84d0), sheenRoughness: 0.3,
-    specularIntensity: 0.55, specularColor: new THREE.Color(0xa8b8ff),
+    sheen: 0.7, sheenColor: new THREE.Color(0x3c5494), sheenRoughness: 0.3, // 第十轮：缎面的逆光压暗一点，不再泛出一片淡紫白
+    specularIntensity: 0.18, specularColor: new THREE.Color(0xffc890), // 第十轮：月光的实时高光压下去（原来是一大片蓝白），倒影交给下面暖色的反射
   });
   m.normalScale.set(0.5, 0.5);
   const U = {
     uTime: { value: 0 }, uMoonW: { value: new THREE.Vector3() }, uCamW: { value: new THREE.Vector3() },
-    uMoonCol: { value: new THREE.Color(1.0, 0.74, 0.4) },
+    uMoonCol: { value: new THREE.Color(1.0, 0.5, 0.16) },
+    uLamps: { value: [new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4()] }, // 灯笼、窗户的位置（xyz）和亮度（w）
   };
   m.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, U);
@@ -154,37 +158,35 @@ function satinLakeMat(tex) {
         vec3 objectNormal = normalize(vec3(-(rip(position.xz + vec2(e, 0.0)) - rip(position.xz)) / e * 1.4, 1.0, -(rip(position.xz + vec2(0.0, e)) - rip(position.xz)) / e * 1.4));`)
       .replace('#include <begin_vertex>', '#include <begin_vertex>\n transformed.y += h0;')
       .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\n vWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
-    sh.fragmentShader = `uniform vec3 uMoonW; uniform vec3 uCamW; uniform vec3 uMoonCol; uniform float uTime; varying vec3 vWPos;
+    sh.fragmentShader = `uniform vec3 uMoonW; uniform vec3 uCamW; uniform vec3 uMoonCol; uniform vec4 uLamps[3]; uniform float uTime; varying vec3 vWPos;
       float h11(float x){ return fract(sin(x * 91.7) * 43758.5); }\n` + sh.fragmentShader
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         {
-          // 月光带：从月亮正下方垂下来，远处（画面上方）宽而亮，近处窄而淡；
-          // 由一行行银线组成，每行宽度和位置都抖一下，边缘就碎开了；底下只有很淡的光，缎面透得出来
-          vec2 ax = normalize(uMoonW.xz - uCamW.xz);
-          vec2 rel = vWPos.xz - uCamW.xz;
-          float along = dot(rel, ax), side = dot(rel, vec2(-ax.y, ax.x));
-          float total = length(uMoonW.xz - uCamW.xz);
-          float k = clamp(along / total, 0.0, 1.0);
-          float w = 0.14 + 1.05 * k * k;
-          float wob = 0.35 * sin(side * 1.3 + uTime * 0.4) + 0.25 * sin(vWPos.x * 2.3 + vWPos.z * 1.7 + uTime * 0.6);
-          float t = along * 6.5 + wob;
-          float row = floor(t);
-          float rw = w * (0.35 + 0.95 * h11(row + 11.0));
-          float rs = (h11(row + 5.0) - 0.5) * w * 0.6;
-          float inRow = 1.0 - smoothstep(rw * 0.45, rw, abs(side - rs));
-          float line = smoothstep(0.22, 0.0, abs(fract(t) - 0.5) - 0.05);
-          float dash = 0.55 + 0.45 * step(0.2, fract((side - rs) * 0.9 + h11(row + 3.0))); // 第九轮：不再是一段段银线，而是一道道暖色的碎光
-          float bright = pow(k, 1.4) * (1.0 - smoothstep(0.93, 1.0, k)) * smoothstep(0.1, 0.4, k);
-          float shimmer = 0.8 + 0.2 * sin(uTime * 1.3 + row * 1.7);
-          float thread = line * dash * inRow * bright * shimmer;
-          float glow = exp(-pow((side - rs * 0.5) / (w * 0.6), 2.0)) * bright * (0.4 + 0.6 * h11(row + 9.0));
-          totalEmissiveRadiance += uMoonCol * (glow * 0.3 + thread * 0.3);
-          // 缎子褶尖上的冷色亮光（概念图里整片湖都是一道道发亮的褶子）：法线比平面更朝后上方翘的地方亮
+          // 第十轮：倒影改成真的反射——视线在缎面上反射出去，对着月亮、灯笼、窗户的地方亮；
+          // 缎子的褶把一道光拆成一段段暖色的碎光晕（不再画一行行白线）
+          vec3 nW = normalize((vec4(normal, 0.0) * viewMatrix).xyz);
+          vec3 V = normalize(uCamW - vWPos);
+          vec3 R = reflect(-V, nW);
+          float sm = max(dot(R, normalize(uMoonW - vWPos)), 0.0);
+          // 一团柔和的暖色光晕，加上褶尖上零星的亮点（不画条纹，条纹看着像白条）
+          vec2 gc = vec2(vWPos.x * 7.0 + floor(vWPos.z * 30.0) * 0.37, vWPos.z * 30.0); // 横向拉长的小亮片，像水波上一段段的光
+          float glit = step(0.7, h11(floor(gc.x) + floor(gc.y) * 57.0 + floor(uTime * 0.7))) * smoothstep(0.5, 0.2, abs(fract(gc.y) - 0.5));
+          float moonRef = pow(sm, 26.0) * 0.15 + pow(sm, 90.0) * 0.45 * glit;
+          vec3 warm = vec3(0.0);
+          for (int i = 0; i < 3; i++) {
+            float s = max(dot(R, normalize(uLamps[i].xyz - vWPos)), 0.0);
+            warm += vec3(1.0, 0.56, 0.2) * uLamps[i].w * (pow(s, 160.0) * 1.2 + pow(s, 30.0) * 0.08);
+          }
+          float shimmer = 0.85 + 0.15 * sin(uTime * 1.1 + vWPos.x * 3.0 + vWPos.z * 2.0);
+          totalEmissiveRadiance += (uMoonCol * moonRef + warm) * shimmer;
+          // 褶子：朝月亮那面亮一点、背面暗一点，整片湖看得出一道道起伏（概念图里是深藏青的缎子）
+          float fold = clamp(0.5 + 2.2 * dot(nW.xz, normalize(uMoonW.xz - vWPos.xz)), 0.0, 1.0);
+          totalEmissiveRadiance += vec3(0.016, 0.03, 0.085) * fold;
           float crest = smoothstep(0.986, 0.999, dot(normal, normalize(vec3(0.0, 0.97, 0.24))));
-          totalEmissiveRadiance += vec3(0.32, 0.42, 0.78) * crest * 0.35;
+          totalEmissiveRadiance += vec3(0.32, 0.42, 0.78) * crest * 0.2;
         }`);
   };
-  m.customProgramCacheKey = () => 'satin-lake-4';
+  m.customProgramCacheKey = () => 'satin-lake-5';
   m.userData.U = U;
   return m;
 }
@@ -340,6 +342,11 @@ async function loadFigures() {
   if (DETAIL && !new URLSearchParams(location.search).has('nocc0')) {
     const [tl, bn] = await Promise.all(['cc0-teddy-l.webp', 'cc0-boucle-n.webp'].map((n) => tileTexture(n, false, 8)));
     if (tl && bn) DETAIL.boucle = { map: tl, normal: bn };
+  }
+  {
+    const [wd, wn] = await Promise.all([tileTexture('cc0-wood-d.webp', true, 16), tileTexture('cc0-wood-n.webp', false, 16)]);
+    if (wd && wn) WOOD_CC0 = { map: wd, normalMap: wn };
+    if (!new URLSearchParams(location.search).has('nolm')) { const t = await bakedTexture('scene-lm.webp', true); if (t) SCENE_LM = t; }
   }
   TREES = await parseGLB('trees.glb');
   if (TREES) TREES.bake = { ao: await bakedTexture('trees-ao.webp', false) };

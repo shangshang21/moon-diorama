@@ -222,12 +222,14 @@ function swatch(kind, opt) {
 const GROUND_HALF = 6.7;
 // 第九轮：布块的形状从椭圆改成圆角矩形（超椭圆，指数 3），照概念图：后面左边能放下房子和树
 // 中心往后挪一点（cz），按概念图同角度机位反推：前沿到 z≈4.6，左后角要放得下房子和一棵树
-const ISLAND = { a: 6.2, b: 4.9, n: 3, cz: -0.3 };
-function islandR(x, z) { return Math.pow(Math.pow(Math.abs(x / ISLAND.a), ISLAND.n) + Math.pow(Math.abs((z - ISLAND.cz) / ISLAND.b), ISLAND.n), 1 / ISLAND.n); }
+// 第十轮：前半圈换成更圆的指数（nf），前面两个角收圆，桌面从画面左下、右下角露出来，像概念图里放在木桌上的一块布；后半圈照旧方一点，放得下房子和树
+const ISLAND = { a: 6.2, b: 4.9, n: 3, nf: 2.05, cz: -0.3 };
+function islandR(x, z) { const n = z > ISLAND.cz ? ISLAND.nf : ISLAND.n; return Math.pow(Math.pow(Math.abs(x / ISLAND.a), n) + Math.pow(Math.abs((z - ISLAND.cz) / ISLAND.b), n), 1 / n); }
 // 方向 phi、相对半径 rr 处的点（rr=1 在边上）
 function islandEdge(phi, rr = 1) {
   const c = Math.cos(phi), s = Math.sin(phi);
-  const k = 1 / Math.pow(Math.pow(Math.abs(c), ISLAND.n) + Math.pow(Math.abs(s), ISLAND.n), 1 / ISLAND.n);
+  const n = s > 0 ? ISLAND.nf : ISLAND.n;
+  const k = 1 / Math.pow(Math.pow(Math.abs(c), n) + Math.pow(Math.abs(s), n), 1 / n);
   return [ISLAND.a * rr * c * k, ISLAND.b * rr * s * k + ISLAND.cz];
 }
 // 小路：从前沿弯到小屋门口（世界坐标）。第九轮照概念图重摆：从前沿偏左上来，弯一下到右转向门口
@@ -372,14 +374,7 @@ function groundTexture(size) {
     let lf = pillow;
     // 接缝的沟和缝份阴影
     col = mix3(col, [0, 0, 0], (1 - smooth(0, 7, ds)) * 0.5 + (1 - pillow) * 0.12);
-    // 沿接缝内侧的一圈平针（虚线），不是每块都缝
-    if (hash2(pi, pj, 12) > 0.55) {
-      const off = 11;
-      if (Math.abs(ds - off) < 1.8 && ((V.along % 17) + 17) % 17 < 9.5) {
-        const tw = 0.75 + 0.25 * Math.sin((V.along + (ds - off) * 3) * 1.4);
-        col = mix3(mix3(thread, col, 0.25), [0, 0, 0], 0.25 * (1 - tw)); h += 2.2;
-      }
-    }
+    // 第十轮：接缝旁的平针不再画在贴图里，改成真的 3D 针脚（见 scene.js 的 patchStitches），这里只留针眼旁一点压痕
 
     // 小路：浅褐色粗纹布，两边各一道针脚
     if (pd < halfPx + 6) {
@@ -417,6 +412,8 @@ function groundTexture(size) {
   });
   fuzz(P, (size * size) / 55, [210, 225, 160], 0.11, 6, 21);
   return {
+    // 第十轮：拼布块的长方形（旋转后的像素坐标），场景里沿每块布的边缝一圈真针脚
+    patches: { rects, ROT, C0, size },
     map: toTexture(P.canvas, { aniso: 16 }),
     normalMap: toTexture(normalCanvas(P, 1.1), { srgb: false, aniso: 16 }),
     // 世界坐标取鼓包高度（双线性）
@@ -561,4 +558,20 @@ function patchworkTexture(size = 512, seed = 9) {
   return { map: toTexture(P.canvas), normalMap: toTexture(normalCanvas(P, 1.4), { srgb: false }) };
 }
 
-const TEX = { islandR, islandEdge, ISLAND, patchworkTexture, swatch, quiltTexture, groundTexture, woodTexture, windowTexture, woolTexture, skyTexture, furTexture, lakeMask, LAKE, GROUND_HALF, PATH_PTS, PATH_HALF, fbm, vnoise, hash2, normalCanvas, toTexture, makeCanvas };
+// 第十轮：线的斜纹（两股拧在一起），给 3D 针脚用；u 绕线一圈，v 顺着线
+let PLY = null;
+function plyTexture() {
+  if (PLY) return PLY;
+  const N = 64;
+  const P = paint(N, N, (x, y, o) => {
+    const f = ((x / N) * 2 + (y / N) * 3) % 1; // 绕一圈两股，顺着线走三圈
+    const h = Math.pow(Math.sin(f * Math.PI), 0.6);
+    const c = 150 + 105 * h;
+    o[0] = c; o[1] = c; o[2] = c * 0.97; o[3] = h * 3;
+  });
+  const map = toTexture(P.canvas, {}); const normalMap = toTexture(normalCanvas(P, 1.5), { srgb: false });
+  map.wrapS = map.wrapT = normalMap.wrapS = normalMap.wrapT = THREE.RepeatWrapping;
+  PLY = { map, normalMap };
+  return PLY;
+}
+const TEX = { plyTexture, pathDist, islandR, islandEdge, ISLAND, patchworkTexture, swatch, quiltTexture, groundTexture, woodTexture, windowTexture, woolTexture, skyTexture, furTexture, lakeMask, LAKE, GROUND_HALF, PATH_PTS, PATH_HALF, fbm, vnoise, hash2, normalCanvas, toTexture, makeCanvas };

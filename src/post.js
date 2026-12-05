@@ -23,7 +23,7 @@ function makePost(renderer, { mobile }) {
   quad.frustumCulled = false;
   const mat = (frag, uniforms) => new THREE.ShaderMaterial({ vertexShader: POST_VERT, fragmentShader: frag, uniforms, depthTest: false, depthWrite: false });
 
-  const focus = { value: new THREE.Vector4(0.58, 0.22, 0.38, 0.8) };
+  const focus = { value: new THREE.Vector4(0.46, 0.2, 0.3, 0.9) }; // 第十轮：清晰带窄一点、过渡快一点，像微距镜头拍桌上的模型
 
   // 1) 降到一半分辨率（顺便 4 点平均）
   const mDown = mat(`varying vec2 vUv; uniform sampler2D tSrc; uniform vec2 uTexel;
@@ -113,7 +113,7 @@ function makePost(renderer, { mobile }) {
     const dofOn = opts.dof !== false && (opts.dofScale ?? 1) > 0;
     if (dofOn) {
       mDof.uniforms.tSrc.value = T.half.texture; mDof.uniforms.uTexel.value.set(1 / T.half.width, 1 / T.half.height);
-      mDof.uniforms.uMaxR.value = (T.half.height / 540) * 9 * (opts.dofScale ?? 1);
+      mDof.uniforms.uMaxR.value = (T.half.height / 540) * 10 * (opts.dofScale ?? 1);
       pass(mDof, T.dof);
     }
     mComp.uniforms.uDofOn.value = dofOn ? 1 : 0;
