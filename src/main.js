@@ -132,12 +132,19 @@ function start() {
   if (params.has('lite')) setTier(3); else if (lowEnd) setTier(2);
 
   // ---- 主循环 ----
-  let last = performance.now(), t = SHOT ? Number(params.get('t') || 14) : 0;
+  let last = null, foregroundTime = 0, t = SHOT ? Number(params.get('t') || 14) : 0;
   const frameTimes = [];
   const fpsEl = params.has('fps') ? Object.assign(document.body.appendChild(document.createElement('div')), { id: 'fps' }) : null;
   let fpsAcc = 0, fpsN = 0;
+  // 切回前台时重新取时间基准，避免把后台停顿算成掉帧。
+  document.addEventListener('visibilitychange', () => { last = null; });
   function frame(now) {
-    const dt = Math.min(0.05, (now - last) / 1000); last = now;
+    if (document.hidden) { last = null; requestAnimationFrame(frame); return; }
+    // 只限制动画步长。帧率和画质判断都使用实际的前台帧间隔。
+    const elapsed = last === null ? 0 : (now - last) / 1000;
+    last = now;
+    const dt = Math.min(0.05, elapsed);
+    foregroundTime += elapsed;
     if (!SHOT) t += dt;
     if (!view.autoSpin && pointers.size === 0) { idleT += dt; if (idleT > 6 && !reduceMotion) view.autoSpin = true; }
     if (view.autoSpin) view.az += dt * 0.07;
@@ -154,15 +161,15 @@ function start() {
     post.render(world.scene, camera, t, { dofScale: params.has('nodof') ? 0 : 1, dof: TIERS[tier].dof, bloomScale: TIERS[tier].bloom });
 
     // 省电模式：每 90 帧看一次平均帧时，太慢就降一档（只降不升），前 25 秒内有效
-    if (!SHOT && t < 25) {
-      frameTimes.push(dt);
+    if (!SHOT && elapsed > 0 && foregroundTime < 25) {
+      frameTimes.push(elapsed);
       if (frameTimes.length === 90) {
         const avg = frameTimes.slice(20).reduce((a, b) => a + b, 0) / 70;
         frameTimes.length = 0;
         if (avg > 1 / 40 && tier < TIERS.length - 1) setTier(tier + 1);
       }
     }
-    if (fpsEl) { fpsAcc += dt; fpsN++; if (fpsAcc > 0.5) { fpsEl.textContent = `${Math.round(fpsN / fpsAcc)} fps · ${dpr.toFixed(1)}x · 档位 ${tier} · ${renderer.info.render.calls} calls`; fpsAcc = 0; fpsN = 0; } }
+    if (fpsEl && elapsed > 0) { fpsAcc += elapsed; fpsN++; if (fpsAcc > 0.5) { fpsEl.textContent = `${Math.round(fpsN / fpsAcc)} fps · ${dpr.toFixed(1)}x · 档位 ${tier} · ${renderer.info.render.calls} calls`; fpsAcc = 0; fpsN = 0; } }
     requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);
